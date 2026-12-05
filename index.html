@@ -397,11 +397,9 @@ function updateFx(dt) {
   fx.g.attributes.aCol.needsUpdate = true; fx.g.attributes.aSize.needsUpdate = true;
 }
 
-// transition flash: glow orb + ground ring
+// transition flash: glow orb
 const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW_TEX, color: 0xfff3dc, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
 flash.position.set(0, 1.4, 0); flash.renderOrder = 9; scene.add(flash);
-const ring = new THREE.Mesh(new THREE.RingGeometry(0.975, 1, 128), new THREE.MeshBasicMaterial({ color: 0xbfe2ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
-ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05; ring.renderOrder = 9; scene.add(ring);
 let flashT = -1;
 function fireFlash() {
   flashT = 0;
@@ -416,9 +414,7 @@ function updateFlash(dt) {
   const k = flashT / 1.1;
   flash.material.opacity = Math.max(0, 1 - k) * 1.2;
   flash.scale.setScalar(1 + 9 * Math.pow(Math.min(k, 1), 0.5));
-  ring.material.opacity = Math.max(0, 0.6 * (1 - k));
-  ring.scale.setScalar(0.5 + 8 * Math.pow(Math.min(k, 1), 0.6));
-  if (k >= 1) { flashT = -1; flash.material.opacity = 0; ring.material.opacity = 0; }
+  if (k >= 1) { flashT = -1; flash.material.opacity = 0; }
 }
 
 // ================= butterflies (shared) =================

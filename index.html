@@ -410,7 +410,7 @@ function updateDragonflies(time, dt, W, out) {
   dragonflies.forEach((d, i) => {
     const want = !out && i < (W.def.ndf ?? 0) ? 1 : 0;
     d.vis += (want - d.vis) * clamp(dt * 2.5, 0, 1);
-    d.grp.scale.setScalar(d.vis);
+    d.grp.scale.setScalar(d.vis * 1.8);
     if (d.vis < 0.01) return;
     if (time > d.next) {  // dart to a new spot, then hover
       const [x, z] = polar(rnd(), 1.6 + rnd() * 3.6);
@@ -489,10 +489,10 @@ const FACES = [
     ring(a, f, x, y, z, b) {
       if (rnd() < 0.35) { f.add(x, y, z, b, 0.1 + rnd() * 0.04, rgb(0.1 + rnd() * 0.05, 0.85, 0.42), 7); return; }
       const k = rnd(), c = k < 0.4 ? rgb(0.99, 0.85, 0.47) : k < 0.75 ? rgb(0.065, 0.95, 0.5) : k < 0.9 ? rgb(0.14, 0.95, 0.52) : rgb(0.8, 0.55, 0.42);
-      f.add(x, y + 0.04, z, b, 0.14 + rnd() * 0.06, c, 8); },
+      f.add(x, y + 0.05, z, b, 0.18 + rnd() * 0.07, c, 8); },
     accentN: 520,
     accent(f, glow, x, z, b) { const k = rnd();
-      if (k < 0.3) f.add(x, 0.07, z, b, 0.12 + rnd() * 0.05, rnd() < 0.5 ? rgb(0.99, 0.85, 0.47) : rgb(0.065, 0.95, 0.5), 8);
+      if (k < 0.3) f.add(x, 0.08, z, b, 0.16 + rnd() * 0.06, rnd() < 0.5 ? rgb(0.99, 0.85, 0.47) : rgb(0.065, 0.95, 0.5), 8);
       else if (k < 0.75) f.add(x, 0.1, z, b, 0.1 + rnd() * 0.04, rgb(0.03 + rnd() * 0.08, 0.9, 0.5), 7, 2);
       else f.add(x, 0.06, z, b, 0.09 + rnd() * 0.04, rgb(rnd() * 0.11, 0.85, 0.45), 7); } },
   { key: 'winter', en: 'Winter', nbf: 0,

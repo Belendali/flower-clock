@@ -542,8 +542,8 @@ const FACES = [
   { key: 'winter', en: 'Winter', nbf: 0, tapAmp: 1.1,
     extra(W, S) {
       const ice = [], pines = [];
-      for (let i = 0; i < 6; i++) { const [x, z] = polar((i + 0.5) / 6, R_RING + (rnd() - 0.5) * 0.2); ice.push([x, z, 0.55 + rnd() * 0.2]); }
-      for (let i = 0; i < 7; i++) { const f = (i + 0.15 + rnd() * 0.5) / 7, [x, z] = polar(f, 3.25 + rnd() * 0.25), back = Math.cos(f * TAU) > 0.3; pines.push([x, z, (back ? 0.55 : 0.75) + rnd() * 0.2]); }
+      for (let i = 0; i < 6; i++) { const [x, z] = polar((i + 0.5) / 6, R_RING + (rnd() - 0.5) * 0.2); ice.push([x, z, 0.85 + rnd() * 0.25]); }
+      for (let i = 0; i < 7; i++) { const f = (i + 0.15 + rnd() * 0.5) / 7, [x, z] = polar(f, 3.25 + rnd() * 0.25), back = Math.cos(f * TAU) > 0.3; pines.push([x, z, (back ? 0.85 : 1.15) + rnd() * 0.25]); }
       buildIceCrystals(W, S, ice); buildSnowPines(W, S, pines);
     },
     ground(g, x, y, z, b) { g.add(x, y * 0.5, z, b, 0.05 + rnd() * 0.05, rgb(0.58 + rnd() * 0.04, 0.35, 0.15 + rnd() * 0.15), 2); },
@@ -674,13 +674,13 @@ function buildSnowPines(W, S, spots) {
   const snow = new THREE.MeshStandardMaterial({ color: 0xeef6ff, roughness: 0.65, emissive: 0x1a2a3a });
   const bark = new THREE.MeshStandardMaterial({ color: 0x4a2f1c, roughness: 0.9 });
   const trunkG = new THREE.CylinderGeometry(0.05, 0.07, 0.26, 8);
-  const tiers = [0, 1, 2].map(i => [new THREE.ConeGeometry(0.44 - i * 0.11, 0.46, 9), new THREE.ConeGeometry((0.44 - i * 0.11) * 0.8, 0.24, 9), 0.36 + i * 0.25]);
+  const tiers = [0, 1, 2, 3].map(i => [new THREE.ConeGeometry(0.36 - i * 0.075, 0.5, 9), new THREE.ConeGeometry((0.36 - i * 0.075) * 0.62, 0.2, 9), 0.4 + i * 0.27]);
   spots.forEach(([x, z, size]) => {
     const t = new THREE.Group();
     const tr = new THREE.Mesh(trunkG, bark); tr.position.y = 0.13; t.add(tr);
     tiers.forEach(([cg, sg, y]) => {
       const c = new THREE.Mesh(cg, green); c.position.y = y; c.rotation.y = rnd();
-      const sn = new THREE.Mesh(sg, snow); sn.position.y = y + 0.13; sn.rotation.y = rnd();
+      const sn = new THREE.Mesh(sg, snow); sn.position.y = y + 0.16; sn.rotation.y = rnd();
       t.add(c, sn);
     });
     addItem(W, t, x, z, size, S, 'shake');

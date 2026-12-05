@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>花钟 · Flower Clock</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  canvas{display:block;touch-action:none}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+// ---------- params ----------
+const Q = new URLSearchParams(location.search);
+const T_OFFSET = parseFloat(Q.get('t') || '0');   // ?t=8  start at 8s into the loop
+const FREEZE = Q.has('freeze');                     // ?freeze  stop the clock (for checks)
+const SWEEP = 11, HOLD = 2.4, WITHER = 2.2, GAP = 0.7;
+const LOOP = SWEEP + HOLD + WITHER + GAP;
+const R_IN = 0.55, R_OUT = 5.6, R_NUM = 4.55, R_RING = 2.45;
+const MOBILE = matchMedia('(pointer:coarse)').matches;
+const GRASS_N = MOBILE ? 24000 : 34000;
+
+// seeded random
+let seed = 7;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const angFrac = (x, z) => { let a = Math.atan2(x, -z) / (Math.PI * 2); return a < 0 ? a + 1 : a; };
+const hueOf = a => a * 0.93;  // 12/1 red → orange → yellow → green → blue → violet → pink
+
+// ---------- renderer / scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor(0x000000);
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const FOV = 32;
+const camera = new THREE.PerspectiveCamera(FOV, innerWidth / innerHeight, 0.1, 200);
+const CAM_DIR = new THREE.Vector3(0.18, Math.sin(THREE.MathUtils.degToRad(50)), Math.cos(THREE.MathUtils.degToRad(50))).normalize();
+function fitDistance() {
+  const t = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+  return Math.max(6.6 / (t * camera.aspect), 6.9 / t);
+}
+camera.position.copy(CAM_DIR).multiplyScalar(fitDistance());
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.enablePan = false;
+controls.minPolarAngle = 0.15;
+controls.maxPolarAngle = 1.2;
+controls.autoRotate = true;
+controls.autoRotateSpeed = 0.35;
+controls.minDistance = 8;
+controls.maxDistance = 60;
+
+scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x203018, 0.9));
+const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+sun.position.set(3, 8, 5);
+scene.add(sun);
+
+const uniforms = {
+  uT: { value: 0 }, uWither: { value: 0 }, uTime: { value: 0 }, uPx: { value: 1000 },
+};
+
+// ---------- shaders ----------
+const easeBack = `
+float easeBack(float g){ if(g<=0.) return 0.; float x=g-1.; return 1.+2.70158*x*x*x+1.70158*x*x; }`;
+
+const grassVS = `
+attribute float aBirth; attribute vec4 aRnd; attribute vec3 aCol;
+uniform float uT, uWither, uPx, uTime;
+varying vec3 vCol; varying float vRot, vA;
+${easeBack}
+void main(){
+  float age = uT - aBirth;
+  float g = clamp(age/0.8, 0., 1.);
+  float gb = easeBack(g);
+  float ww = clamp(uWither*1.7 - aRnd.x*0.7, 0., 1.);
+  vec3 p = position;
+  p.y += 0.015*sin(uTime*1.7 + aRnd.x*40.)*g;
+  vec4 mv = modelViewMatrix*vec4(p,1.);
+  gl_Position = projectionMatrix*mv;
+  gl_PointSize = aRnd.y*gb*(1.-ww*ww)*uPx/-mv.z;
+  if(gb <= 0.001 || ww >= 0.999) gl_Position = vec4(2.,2.,2.,1.);
+  float fresh = age > 0. ? exp(-age*2.2) : 0.;
+  vCol = mix(aCol, vec3(0.32,0.22,0.08), ww)*(1. + 0.9*fresh);
+  vRot = aRnd.x*6.2832;
+  vA = 1. - ww*ww;
+}`;
+const grassFS = `
+varying vec3 vCol; varying float vRot, vA;
+void main(){
+  vec2 p = gl_PointCoord - 0.5;
+  float c = cos(vRot), s = sin(vRot);
+  p = mat2(c,-s,s,c)*p;
+  float leaf = 0.;
+  for(int k=0;k<3;k++){
+    float an = float(k)*2.0944;
+    vec2 q = mat2(cos(an),-sin(an),sin(an),cos(an))*p;
+    q.y -= 0.2;
+    float e = length(vec2(q.x*2.6, q.y*1.25));
+    leaf = max(leaf, smoothstep(0.27, 0.17, e));
+  }
+  if(leaf < 0.03) discard;
+  gl_FragColor = vec4(vCol*(0.55 + 0.45*leaf), leaf*vA*0.9);
+}`;
+
+const flowerVS = `
+attribute float aBirth; attribute vec4 aRnd; attribute vec3 aCol;
+uniform float uT, uWither, uPx, uTime;
+varying vec3 vCol; varying float vRot, vA, vPetals;
+${easeBack}
+void main(){
+  float age = uT - aBirth;
+  float g = clamp(age/0.55, 0., 1.);
+  float gb = easeBack(g);
+  float ww = clamp(uWither*1.5 - aRnd.x*0.5, 0., 1.);
+  float w2 = ww*ww;
+  vec3 p = position;
+  vec2 dir = normalize(p.xz + vec2(0.0001));
+  p.y += w2*(1.0 + aRnd.z*2.2) + 0.03*sin(uTime*2. + aRnd.x*20.)*g;
+  p.xz += dir*w2*(0.5 + aRnd.z*1.2) + vec2(sin(uTime*1.3 + aRnd.x*40.), cos(uTime*1.1 + aRnd.x*17.))*ww*0.35;
+  vec4 mv = modelViewMatrix*vec4(p,1.);
+  gl_Position = projectionMatrix*mv;
+  float tw = 1. + 0.12*sin(uTime*3. + aRnd.x*50.);
+  gl_PointSize = aRnd.y*gb*tw*(1. - ww*0.45)*uPx/-mv.z;
+  if(gb <= 0.001 || ww >= 0.999) gl_Position = vec4(2.,2.,2.,1.);
+  float fresh = age > 0. ? exp(-age*2.5) : 0.;
+  vCol = aCol*(1. + 0.5*fresh);
+  vRot = aRnd.x*6.2832 + ww*5.;
+  vA = 1. - smoothstep(0.35, 1., ww);
+  vPetals = aRnd.z > 0.5 ? 5. : 6.;
+}`;
+const flowerFS = `
+varying vec3 vCol; varying float vRot, vA, vPetals;
+void main(){
+  vec2 p = gl_PointCoord - 0.5;
+  float r = length(p)*2.;
+  float a = atan(p.y, p.x) + vRot;
+  float edge = 0.55 + 0.4*cos(vPetals*a);
+  float petal = smoothstep(edge*0.92 + 0.03, edge*0.92 - 0.1, r);
+  float center = smoothstep(0.24, 0.12, r);
+  float m = max(petal, center);
+  if(m < 0.03) discard;
+  vec3 col = mix(vCol, vec3(1., 0.92, 0.6), center*0.7);
+  col *= 0.8 + 0.45*(1. - r);
+  gl_FragColor = vec4(col, m*vA);
+}`;
+
+const sparkVS = `
+attribute float aLife; attribute float aSize;
+uniform float uPx;
+varying float vL;
+void main(){
+  vec4 mv = modelViewMatrix*vec4(position,1.);
+  gl_Position = projectionMatrix*mv;
+  float l = aLife;
+  gl_PointSize = aSize*sin(3.1416*clamp(l,0.,1.))*uPx/-mv.z;
+  vL = l;
+}`;
+const sparkFS = `
+varying float vL;
+void main(){
+  if(vL <= 0. || vL >= 1.) discard;
+  vec2 p = (gl_PointCoord - 0.5)*2.;
+  float cr = max(0., 1. - abs(p.x)*9.)*max(0., 1. - abs(p.y)) + max(0., 1. - abs(p.y)*9.)*max(0., 1. - abs(p.x));
+  float glow = exp(-length(p)*5.);
+  float a = clamp(cr + glow, 0., 1.);
+  gl_FragColor = vec4(vec3(0.85, 0.93, 1.)*a*1.6, a);
+}`;
+
+const sprayVS = `
+attribute float aA; uniform float uPx;
+varying float vA;
+void main(){
+  vec4 mv = modelViewMatrix*vec4(position,1.);
+  gl_Position = projectionMatrix*mv;
+  gl_PointSize = 0.06*uPx/-mv.z;
+  vA = aA;
+}`;
+const sprayFS = `
+varying float vA;
+void main(){
+  vec2 p = gl_PointCoord - 0.5;
+  float a = exp(-dot(p,p)*28.)*vA;
+  gl_FragColor = vec4(vec3(0.6, 0.85, 1.)*a*1.4, a);
+}`;
+
+function pointsMesh(geo, vs, fs, additive, order) {
+  const mat = new THREE.ShaderMaterial({
+    uniforms, vertexShader: vs, fragmentShader: fs, transparent: true, depthWrite: false,
+    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+  });
+  const m = new THREE.Points(geo, mat);
+  m.frustumCulled = false;
+  m.renderOrder = order;
+  scene.add(m);
+  return m;
+}
+function buildGeo(list) {
+  const n = list.length, pos = new Float32Array(n * 3), birth = new Float32Array(n), r4 = new Float32Array(n * 4), col = new Float32Array(n * 3);
+  list.forEach((o, i) => {
+    pos.set(o.p, i * 3); birth[i] = o.b; r4.set(o.r, i * 4); col.set(o.c, i * 3);
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('aBirth', new THREE.BufferAttribute(birth, 1));
+  g.setAttribute('aRnd', new THREE.BufferAttribute(r4, 4));
+  g.setAttribute('aCol', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+const tmpC = new THREE.Color();
+const rgb = (h, s, l) => { tmpC.setHSL(h, s, l); return [tmpC.r, tmpC.g, tmpC.b]; };
+
+// ---------- grass ----------
+{
+  const list = [];
+  const edgeNoise = a => 0.32 * Math.sin(a * 3 + 1.3) + 0.18 * Math.sin(a * 7 + 0.4) + 0.1 * Math.sin(a * 13);
+  for (let i = 0; i < GRASS_N; i++) {
+    const th = rnd() * Math.PI * 2;
+    const ro = R_OUT + edgeNoise(th);
+    let r = Math.sqrt(rnd() * (ro * ro - R_IN * R_IN) + R_IN * R_IN);
+    if (rnd() < 0.04) r = ro + rnd() * 0.6;            // ragged fringe
+    const x = Math.sin(th) * r, z = -Math.cos(th) * r;
+    const a = angFrac(x, z);
+    const bright = rnd();
+    const c = bright > 0.94 ? rgb(0.2 + rnd() * 0.06, 0.8, 0.5) : bright > 0.75 ? rgb(0.24 + rnd() * 0.06, 0.7, 0.32) : rgb(0.27 + rnd() * 0.08, 0.6 + rnd() * 0.2, 0.08 + rnd() * 0.14);
+    list.push({ p: [x, rnd() * 0.06, z], b: a * SWEEP * 0.97 + Math.abs(r - 4.0) * 0.07 + rnd() * 0.45,
+      r: [rnd(), 0.07 + rnd() * 0.08, rnd(), 0], c });
+  }
+  pointsMesh(buildGeo(list), grassVS, grassFS, false, 1);
+}
+
+// ---------- flowers: numbers + rainbow ring + scattered ----------
+{
+  const list = [];
+  // numbers sampled from canvas glyphs
+  const cv = document.createElement('canvas'); cv.width = 160; cv.height = 96;
+  const cx = cv.getContext('2d', { willReadFrequently: true });
+  const DIGIT_H = 1.25, PX_H = 66, STEP = 4.0;
+  for (let h = 1; h <= 12; h++) {
+    cx.clearRect(0, 0, cv.width, cv.height);
+    cx.fillStyle = '#fff';
+    cx.font = `700 ${PX_H * 1.32}px "Avenir Next", "Arial Rounded MT Bold", "Helvetica Neue", sans-serif`;
+    cx.textAlign = 'center'; cx.textBaseline = 'middle';
+    cx.fillText(String(h), cv.width / 2, cv.height / 2 + 4);
+    const data = cx.getImageData(0, 0, cv.width, cv.height).data;
+    const ha = h / 12 * Math.PI * 2;
+    const ox = Math.sin(ha) * R_NUM, oz = -Math.cos(ha) * R_NUM;
+    const k = DIGIT_H / PX_H;
+    for (let py = 0; py < cv.height; py += STEP) for (let px = 0; px < cv.width; px += STEP) {
+      const jx = px + (rnd() - 0.5) * STEP * 0.8, jy = py + (rnd() - 0.5) * STEP * 0.8;
+      if (data[((jy | 0) * cv.width + (jx | 0)) * 4 + 3] < 128) continue;
+      const x = ox + (jx - cv.width / 2) * k, z = oz + (jy - cv.height / 2) * k;
+      let a = angFrac(x, z);
+      if (h === 12 && a < 0.5) a = 0.995;
+      const hue = hueOf(h === 12 ? 0.995 : h / 12);
+      list.push({ p: [x, 0.09 + rnd() * 0.05, z], b: a * SWEEP * 0.97 + 0.15 + rnd() * 0.4,
+        r: [rnd(), 0.085 + rnd() * 0.04, rnd(), 0], c: rgb(hue + (rnd() - 0.5) * 0.03, 1.0, 0.46 + rnd() * 0.08) });
+    }
+  }
+  // inner rainbow ring
+  const RING_N = 560;
+  for (let i = 0; i < RING_N; i++) {
+    const th = rnd() * Math.PI * 2;
+    const r = R_RING + 0.28 * Math.sin(3 * th + 1.1) + 0.12 * Math.sin(7 * th + 0.3) + (rnd() - 0.5) * 0.24;
+    const x = Math.sin(th) * r, z = -Math.cos(th) * r;
+    const a = angFrac(x, z);
+    list.push({ p: [x, 0.08 + rnd() * 0.05, z], b: a * SWEEP * 0.97 + 0.08 + rnd() * 0.3,
+      r: [rnd(), 0.08 + rnd() * 0.08, rnd(), 0], c: rgb(hueOf(a) + (rnd() - 0.5) * 0.04, 1.0, 0.5) });
+  }
+  // scattered wildflowers in the grass
+  for (let i = 0; i < 340; i++) {
+    const th = rnd() * Math.PI * 2;
+    const r = Math.sqrt(rnd() * (5.4 * 5.4 - 0.8 * 0.8) + 0.8 * 0.8);
+    if (Math.abs(r - R_NUM) < 0.55) continue;
+    const x = Math.sin(th) * r, z = -Math.cos(th) * r;
+    const a = angFrac(x, z);
+    const pick = rnd();
+    const c = pick < 0.35 ? rgb(0.13, 0.95, 0.62) : pick < 0.6 ? rgb(0.95, 0.7, 0.75) : pick < 0.8 ? rgb(0.6, 0.8, 0.7) : [1, 1, 0.92];
+    list.push({ p: [x, 0.07, z], b: a * SWEEP * 0.97 + 0.3 + rnd() * 0.8, r: [rnd(), 0.06 + rnd() * 0.07, rnd(), 0], c });
+  }
+  pointsMesh(buildGeo(list), flowerVS, flowerFS, false, 2);
+}
+
+// ---------- sprinkler ----------
+const white = new THREE.MeshStandardMaterial({ color: 0xb9c3cf, roughness: 0.35, metalness: 0.08 });
+const steel = new THREE.MeshStandardMaterial({ color: 0xb8c6d4, roughness: 0.25, metalness: 0.6 });
+const sprinkler = new THREE.Group();
+{
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.36, 0.1, 40), white); base.position.y = 0.05;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.018, 10, 48), new THREE.MeshBasicMaterial({ color: 0x7cc8ff }));
+  ring.rotation.x = Math.PI / 2; ring.position.y = 0.1;
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 0.36, 24), steel); stem.position.y = 0.28;
+  sprinkler.add(base, ring, stem);
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.62, 40), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false }));
+  shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.005;
+  scene.add(shadow);
+}
+const head = new THREE.Group(); head.position.y = 0.5;
+{
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.13, 28, 20), white);
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.3, 16), white);
+  arm.rotation.z = -Math.PI / 2 + 0.35; arm.position.set(0.15, 0.05, 0);
+  const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.04, 0.06, 16), steel);
+  tip.rotation.z = -Math.PI / 2 + 0.35; tip.position.set(0.29, 0.1, 0);
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.1), white); tail.position.set(-0.14, 0.02, 0);
+  head.add(cap, arm, tip, tail);
+}
+sprinkler.add(head);
+scene.add(sprinkler);
+
+// ---------- water streams ----------
+const STREAMS = [
+  { rLand: 4.75, h: 1.45, bend: 0.5 },
+  { rLand: 2.45, h: 0.8, bend: 0.62 },
+];
+const NOZZLE_Y = 0.6;
+function streamPoint(st, landAng, s, out) {
+  const r = 0.3 + (st.rLand - 0.3) * s;
+  const ang = landAng + st.bend * (1 - Math.pow(s, 1.35));
+  const y = NOZZLE_Y * (1 - s) + 0.03 * s + st.h * 4 * s * (1 - s) * (1 - 0.25 * s);
+  return out.set(Math.sin(ang) * r, y, -Math.cos(ang) * r);
+}
+const glowMat = new THREE.MeshBasicMaterial({ color: 0x3f9dff, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false });
+const coreMat = new THREE.MeshBasicMaterial({ color: 0xcdeeff, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false });
+const tubes = STREAMS.map(() => {
+  const g = new THREE.Mesh(new THREE.BufferGeometry(), glowMat), c = new THREE.Mesh(new THREE.BufferGeometry(), coreMat);
+  g.renderOrder = c.renderOrder = 4; scene.add(g, c); return { g, c };
+});
+const _v = new THREE.Vector3();
+function updateTubes(landAng, s0, s1) {
+  STREAMS.forEach((st, i) => {
+    const t = tubes[i];
+    t.g.geometry.dispose(); t.c.geometry.dispose();
+    if (s1 - s0 < 0.02) { t.g.visible = t.c.visible = false; return; }
+    t.g.visible = t.c.visible = true;
+    const pts = [];
+    for (let k = 0; k <= 24; k++) pts.push(streamPoint(st, landAng, s0 + (s1 - s0) * k / 24, new THREE.Vector3()));
+    const curve = new THREE.CatmullRomCurve3(pts);
+    t.g.geometry = new THREE.TubeGeometry(curve, 48, 0.06, 8);
+    t.c.geometry = new THREE.TubeGeometry(curve, 48, 0.02, 6);
+  });
+}
+
+// spray droplets
+const SPRAY_N = 700;
+const spray = (() => {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SPRAY_N * 3), 3));
+  g.setAttribute('aA', new THREE.BufferAttribute(new Float32Array(SPRAY_N), 1));
+  const meta = [];
+  for (let i = 0; i < SPRAY_N; i++) meta.push({ st: i % 2, off: rnd(), rate: 1.1 + rnd() * 0.9, j: [rnd() - 0.5, rnd() - 0.5, rnd() - 0.5] });
+  pointsMesh(g, sprayVS, sprayFS, true, 5);
+  return { g, meta };
+})();
+function updateSpray(time, landAng, s0, s1) {
+  const pos = spray.g.attributes.position.array, al = spray.g.attributes.aA.array;
+  spray.meta.forEach((m, i) => {
+    const s = (time * m.rate + m.off) % 1;
+    if (s < s0 || s > s1) { al[i] = 0; return; }
+    streamPoint(STREAMS[m.st], landAng, s, _v);
+    const spread = 0.05 + s * s * 0.35 + (s > 0.88 ? (s - 0.88) * 3 : 0);
+    pos[i * 3] = _v.x + m.j[0] * spread; pos[i * 3 + 1] = Math.max(0.02, _v.y + m.j[1] * spread * 0.6); pos[i * 3 + 2] = _v.z + m.j[2] * spread;
+    al[i] = 0.55 + 0.45 * Math.sin(s * Math.PI);
+  });
+  spray.g.attributes.position.needsUpdate = true; spray.g.attributes.aA.needsUpdate = true;
+}
+
+// ---------- sparkles ----------
+const SPARK_N = 260;
+const sparks = (() => {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SPARK_N * 3), 3));
+  g.setAttribute('aLife', new THREE.BufferAttribute(new Float32Array(SPARK_N).fill(-1), 1));
+  g.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(SPARK_N), 1));
+  pointsMesh(g, sparkVS, sparkFS, true, 6);
+  return { g, dur: new Float32Array(SPARK_N), vy: new Float32Array(SPARK_N), next: 0 };
+})();
+function spawnSpark(x, y, z, size, dur, vy = 0.05) {
+  const i = sparks.next; sparks.next = (sparks.next + 1) % SPARK_N;
+  sparks.g.attributes.position.array.set([x, y, z], i * 3);
+  sparks.g.attributes.aLife.array[i] = 0;
+  sparks.g.attributes.aSize.array[i] = size;
+  sparks.dur[i] = dur; sparks.vy[i] = vy;
+}
+function updateSparks(dt) {
+  const L = sparks.g.attributes.aLife.array, P = sparks.g.attributes.position.array;
+  for (let i = 0; i < SPARK_N; i++) {
+    if (L[i] < 0 || L[i] >= 1) continue;
+    L[i] += dt / sparks.dur[i];
+    P[i * 3 + 1] += sparks.vy[i] * dt;
+  }
+  sparks.g.attributes.aLife.needsUpdate = true; sparks.g.attributes.position.needsUpdate = true;
+  sparks.g.attributes.aSize.needsUpdate = true;
+}
+
+// ---------- butterflies ----------
+function wingTexture(c1, c2) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const x = cv.getContext('2d');
+  x.shadowColor = c1; x.shadowBlur = 14;
+  const grad = x.createRadialGradient(10, 64, 4, 40, 64, 110);
+  grad.addColorStop(0, '#ffffff'); grad.addColorStop(0.5, c1); grad.addColorStop(1, c2);
+  x.fillStyle = grad;
+  x.beginPath(); x.moveTo(8, 60); x.bezierCurveTo(30, 0, 120, 4, 104, 44); x.bezierCurveTo(96, 64, 40, 66, 8, 62); x.fill();   // forewing
+  x.beginPath(); x.moveTo(8, 66); x.bezierCurveTo(50, 70, 96, 92, 72, 116); x.bezierCurveTo(52, 132, 18, 100, 8, 68); x.fill(); // hindwing
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const BUTTERFLY_STYLES = [['#fff6c8', '#ffd25a'], ['#ffffff', '#bfe3ff'], ['#ffe3f1', '#ff9cc9']];
+const butterflies = BUTTERFLY_STYLES.map(([c1, c2], i) => {
+  const geo = new THREE.PlaneGeometry(0.3, 0.3); geo.translate(0.15, 0, 0); geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({ map: wingTexture(c1, c2), transparent: true, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+  const grp = new THREE.Group();
+  const R = new THREE.Mesh(geo, mat), L = new THREE.Mesh(geo, mat); L.scale.x = -1;
+  grp.add(R, L); grp.renderOrder = 7; R.renderOrder = L.renderOrder = 7;
+  scene.add(grp);
+  const a0 = i * 2.1;
+  grp.position.set(Math.sin(a0) * 4, 0.8, -Math.cos(a0) * 4);
+  return { grp, R, L, ph: rnd() * 10, vel: new THREE.Vector3(), lag: 0.35 + i * 0.28, rad: 0.6 + i * 0.5 };
+});
+const _t = new THREE.Vector3();
+function updateButterflies(time, dt, landAng, active) {
+  butterflies.forEach((b, i) => {
+    const a = active ? landAng - b.lag : time * 0.25 + i * 2.1;
+    const r = active ? R_NUM + Math.sin(time * 0.9 + b.ph) * b.rad : 3.6 + Math.sin(time * 0.4 + i) * 1.2;
+    _t.set(Math.sin(a) * r + Math.sin(time * 1.7 + b.ph) * 0.4, 0.75 + Math.sin(time * 2.3 + b.ph) * 0.3, -Math.cos(a) * r + Math.cos(time * 1.3 + b.ph) * 0.4);
+    _t.sub(b.grp.position).multiplyScalar(1.6);
+    b.vel.lerp(_t, clamp(dt * 3, 0, 1));
+    b.grp.position.addScaledVector(b.vel, dt);
+    if (b.vel.lengthSq() > 1e-4) b.grp.rotation.y = Math.atan2(-b.vel.x, -b.vel.z);
+    const f = Math.sin(time * 16 + b.ph) * 0.95;
+    b.R.rotation.z = f; b.L.rotation.z = -f;
+    if (rnd() < dt * 6) spawnSpark(b.grp.position.x, b.grp.position.y - 0.05, b.grp.position.z, 0.12, 0.7, -0.15);
+  });
+}
+
+// ---------- post ----------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.18, 0.7);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+function resize() {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+  const d = fitDistance();
+  camera.position.setLength(d);
+  controls.maxDistance = d * 2;
+  const h = renderer.getDrawingBufferSize(new THREE.Vector2()).y;
+  uniforms.uPx.value = h / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2)));
+}
+addEventListener('resize', resize);
+resize();
+
+// ---------- loop ----------
+const clock = new THREE.Clock();
+let time = T_OFFSET;
+function frame() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (!FREEZE) time += dt;
+  const l = time % LOOP;
+  const inGap = l >= SWEEP + HOLD + WITHER;
+  const prog = inGap ? 0 : Math.min(l / SWEEP, 1);
+  const wither = inGap ? 0 : clamp((l - SWEEP - HOLD) / WITHER, 0, 1);
+  uniforms.uT.value = inGap ? -1 : l;
+  uniforms.uWither.value = wither;
+  uniforms.uTime.value = time;
+
+  const landAng = prog * Math.PI * 2;
+  const s1 = inGap ? 0 : clamp(l / 0.45, 0, 1);
+  const s0 = clamp((l - SWEEP) / 0.45, 0, 1);
+  head.rotation.y = Math.PI / 2 - (landAng + STREAMS[0].bend);
+  updateTubes(landAng, s0, s1);
+  updateSpray(time, landAng, s0, s1);
+
+  const watering = l < SWEEP && !inGap;
+  if (watering) {
+    STREAMS.forEach((st, i) => {
+      if (rnd() < dt * (i ? 18 : 30)) {
+        const a = landAng - rnd() * 0.25, r = st.rLand + (rnd() - 0.5) * (i ? 0.5 : 1.0);
+        spawnSpark(Math.sin(a) * r, 0.1 + rnd() * 0.35, -Math.cos(a) * r, 0.18 + rnd() * 0.2, 0.6 + rnd() * 0.5);
+      }
+    });
+  } else if (!inGap && wither === 0) {        // hold: twinkles over the finished clock
+    if (rnd() < dt * 14) { const a = rnd() * 6.283, r = 1 + rnd() * 4.4; spawnSpark(Math.sin(a) * r, 0.15 + rnd() * 0.4, -Math.cos(a) * r, 0.14 + rnd() * 0.18, 0.9); }
+  } else if (wither > 0 && wither < 0.8) {     // petals lift away
+    if (rnd() < dt * 40) { const a = rnd() * 6.283, r = 1 + rnd() * 4.5; spawnSpark(Math.sin(a) * r, 0.2 + wither * 2 * rnd(), -Math.cos(a) * r, 0.12 + rnd() * 0.16, 1.1, 0.5); }
+  }
+  updateSparks(dt);
+  updateButterflies(time, dt, landAng, watering);
+
+  controls.update();
+  composer.render();
+  requestAnimationFrame(frame);
+}
+frame();
+</script>
+</body>
+</html>

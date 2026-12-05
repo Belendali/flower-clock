@@ -545,10 +545,10 @@ const FACES = [
     accent(f, glow, x, z, b) { const k = rnd();
       f.add(x, 0.07, z, b, 0.06 + rnd() * 0.07, k < 0.35 ? rgb(0.13, 0.95, 0.62) : k < 0.6 ? rgb(0.95, 0.7, 0.75) : k < 0.8 ? rgb(0.6, 0.8, 0.7) : [1, 1, 0.92], 1); } },
   { key: 'summer', en: 'Summer', nbf: 0, ndf: 3, tapAmp: 0.7,
-    extra(W, S) {  // four little lotus ponds between the inner ring and the numbers
+    extra(W, S) {  // three whole watermelons in the grass; tap one to crack it open
       const spots = [];
-      for (let i = 0; i < 4; i++) { const [x, z] = polar((i + 0.35 + rnd() * 0.3) / 4, 3.35 + rnd() * 0.2); spots.push([x, z, 1.2 + rnd() * 0.25]); }
-      buildLotusPonds(W, S, spots);
+      for (let i = 0; i < 3; i++) { const [x, z] = polar((i + 0.3 + rnd() * 0.4) / 3 + 0.08, 3.3 + rnd() * 0.2); spots.push([x, z, 1.05 + rnd() * 0.15]); }
+      buildWatermelons(W, S, spots);
     }, step: 3, ringN: 1000,
     ground(g, x, y, z, b) {
       if (rnd() < 0.55) g.add(x, y + 0.02, z, b, 0.09 + rnd() * 0.08, rgb(0.27 + rnd() * 0.07, 0.75, 0.1 + rnd() * 0.12), 5, 3);
@@ -667,6 +667,12 @@ function pokeItems(W, x, z) {
   (W.items || []).forEach(it => {
     const d = Math.hypot(it.x0 - x, it.z0 - z);
     if (d > 1.3 || it.holder.scale.x < 0.05) return;
+    if (it.kind === 'melon') {
+      if (d > 0.9 || it.open) return;
+      it.open = true; it.openT = time + 0.18;  // a short shiver, then crack
+      setTimeout(() => { for (let i = 0; i < 16; i++) spawnSpark(it.x0 + (rnd() - 0.5) * 0.5, 0.25 + rnd() * 0.4, it.z0 + (rnd() - 0.5) * 0.5, 0.08 + rnd() * 0.1, 0.6 + rnd() * 0.4, 0.5 + rnd() * 0.6); }, 180);
+      return;
+    }
     it.hopT = time + d * 0.08; it.hopA = 1 - (d / 1.3) * 0.5; it.puff = it.kind === 'shake';
   });
 }
@@ -685,11 +691,12 @@ function tickItems(W, T) {
     } else if (it.kind === 'sway') {  // breeze, and a springy wobble when tapped
       h.rotation.z = Math.sin(time * 1.3 + it.k * 10) * 0.05;
       if (u > 0 && u < 2.4) { const e = Math.exp(-u * 2.2) * it.hopA; h.rotation.z += Math.sin(u * 11) * 0.45 * e; h.position.y = Math.max(0, Math.sin(u * 9)) * 0.06 * e; }
-    } else if (it.kind === 'bob') {  // pond: the lotus floats and turns, and dips when tapped
-      const e = u > 0 && u < 2.6 ? Math.exp(-u * 1.8) * it.hopA : 0;
-      it.flower.position.y = 0.1 + Math.sin(time * 1.6 + it.k * 9) * 0.012 - Math.sin(u * 7) * 0.05 * e;
-      it.flower.rotation.y = time * 0.15 + it.k * 6 + Math.sin(u * 5) * 0.6 * e;
-      it.flower.rotation.z = Math.sin(u * 9) * 0.25 * e;
+    } else if (it.kind === 'melon') {  // crack open: each half rolls onto its back, rocks a little, and stays open
+      if (g < 0.02) it.open = false;
+      const v = it.open ? time - it.openT : -1, o = v > 0 ? easeBackJS(clamp(v / 0.55, 0, 1)) : 0;
+      const rock = v > 0.4 ? Math.sin((v - 0.4) * 11) * 0.14 * Math.exp(-(v - 0.4) * 3.2) : 0;
+      const shake = it.open && v < 0 ? Math.sin(time * 70) * 0.06 : 0;
+      it.halves.forEach(hf => { const d = hf.userData.dir; hf.rotation.x = -d * (o * Math.PI / 2 + rock); hf.position.z = -d * o * it.R * 1.1; hf.rotation.z = shake; });
     } else if (it.kind === 'pulse' && u > 0 && u < 1) {
       s *= 1 + 0.28 * Math.sin(u * Math.PI) * it.hopA;
     }
@@ -737,48 +744,46 @@ function buildMiniFlowers(W, S, spots) {
     addItem(W, f, x, z, size, S, 'sway');
   });
 }
-function buildLotusPonds(W, S, spots) {
-  // a small round pond with lily pads, one open lotus (three rings of cupped petals, white base → pink tips, seed pod) and a bud
-  const water = new THREE.MeshStandardMaterial({ color: 0x0b3340, roughness: 0.08, metalness: 0.35, emissive: 0x06202a });
-  const rim = new THREE.MeshStandardMaterial({ color: 0x2c5a3a, roughness: 0.9 });
-  const padM = new THREE.MeshStandardMaterial({ color: 0x2f7a3e, roughness: 0.6, side: THREE.DoubleSide, emissive: 0x0c2410 });
-  const petalM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, emissive: 0x5a1838, emissiveIntensity: 0.6, side: THREE.DoubleSide });
-  const podM = new THREE.MeshStandardMaterial({ color: 0xd9c34a, roughness: 0.6, emissive: 0x6a5410, emissiveIntensity: 0.5 });
-  const waterG = new THREE.CircleGeometry(0.5, 36); waterG.rotateX(-Math.PI / 2);
-  const rimG = new THREE.TorusGeometry(0.5, 0.035, 6, 36); rimG.rotateX(Math.PI / 2);
-  const petalG = new THREE.SphereGeometry(0.1, 14, 8); petalG.scale(0.5, 0.16, 1); petalG.translate(0, 0, 0.1);
-  { // white at the base, pink toward the tip
-    const pp = petalG.attributes.position, c = [], base = new THREE.Color(0xfff4f6), tip = new THREE.Color(0xff6fa8);
-    for (let i = 0; i < pp.count; i++) { const t = clamp(pp.getZ(i) / 0.2, 0, 1); const col = base.clone().lerp(tip, t * t); c.push(col.r, col.g, col.b); }
-    petalG.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
-  }
-  const podG = new THREE.CylinderGeometry(0.05, 0.035, 0.05, 14);
-  const lotus = () => {
-    const g = new THREE.Group();
-    [[8, 1.05, 0.9, 0], [8, 0.62, 1.15, 0.4], [7, 0.28, 1.25, 0.15]].forEach(([n, tilt, len, off]) => {
-      for (let i = 0; i < n; i++) {
-        const pt = new THREE.Mesh(petalG, petalM); pt.scale.setScalar(len);
-        pt.rotation.order = 'YXZ'; pt.rotation.y = off + i * TAU / n; pt.rotation.x = -tilt;
-        g.add(pt);
-      }
-    });
-    const pod = new THREE.Mesh(podG, podM); pod.position.y = 0.06; g.add(pod);
+function buildWatermelons(W, S, spots) {
+  // whole striped watermelons lying in the grass; a tap cracks one into two halves that fall open, red flesh and seeds up
+  const R = 0.32;
+  const skinG = side => {
+    const g = new THREE.SphereGeometry(R, 36, 22, side ? Math.PI : 0, Math.PI);
+    const p = g.attributes.position, c = [], dark = new THREE.Color(0x184f22), light = new THREE.Color(0x6fb84e);
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const st = smooth(0.5 + 0.9 * Math.sin(Math.atan2(y, x) * 8 + 0.7 * Math.sin(z * 14)));
+      const col = light.clone().lerp(dark, 0.35 + 0.65 * st); c.push(col.r, col.g, col.b);
+    }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
     return g;
   };
-  spots.forEach(([x, z, size]) => {
-    const o = new THREE.Group();
-    const w = new THREE.Mesh(waterG, water); w.position.y = 0.075; o.add(w);
-    const r = new THREE.Mesh(rimG, rim); r.position.y = 0.075; o.add(r);
-    for (let i = 0; i < 3; i++) {
-      const a = i * 2.1 + rnd(), d = 0.18 + rnd() * 0.14, pr = 0.13 + rnd() * 0.06;
-      const pad = new THREE.Mesh(new THREE.CircleGeometry(pr, 22, 0.25, TAU - 0.5), padM);
-      pad.rotation.set(-Math.PI / 2, 0, rnd() * TAU); pad.position.set(Math.cos(a) * d, 0.085, Math.sin(a) * d); o.add(pad);
+  const skinM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, emissive: 0x08160a, side: THREE.DoubleSide });
+  const rindM = new THREE.MeshStandardMaterial({ color: 0xe4f4cc, roughness: 0.6, emissive: 0x1e2e14 });
+  const fleshM = new THREE.MeshStandardMaterial({ color: 0xff3149, roughness: 0.55, emissive: 0x7a0c1c, emissiveIntensity: 0.7 });
+  const seedM = new THREE.MeshStandardMaterial({ color: 0x150b0b, roughness: 0.3 });
+  const skinA = skinG(0), skinB = skinG(1);
+  const rindG = new THREE.CircleGeometry(R * 0.985, 36), fleshG = new THREE.CircleGeometry(R * 0.86, 36);
+  const seedG = new THREE.SphereGeometry(0.018, 8, 6); seedG.scale(0.6, 1, 0.35);
+  const half = (side) => {  // side 0: z ≥ 0 half, cut face looking −z;  side 1: z ≤ 0, looking +z
+    const h = new THREE.Group(), dir = side ? 1 : -1;
+    h.add(new THREE.Mesh(side ? skinB : skinA, skinM));
+    const face = new THREE.Group(); face.rotation.y = side ? 0 : Math.PI;
+    const rd = new THREE.Mesh(rindG, rindM); rd.position.z = 0.002;
+    const fl = new THREE.Mesh(fleshG, fleshM); fl.position.z = 0.004;
+    face.add(rd, fl);
+    for (let i = 0; i < 11; i++) {
+      const a = i / 11 * TAU + rnd() * 0.3, r = R * (0.42 + rnd() * 0.22);
+      const sd = new THREE.Mesh(seedG, seedM); sd.position.set(Math.cos(a) * r, Math.sin(a) * r, 0.008); sd.rotation.z = a - Math.PI / 2; face.add(sd);
     }
-    const fl = lotus(); fl.scale.setScalar(1.55); fl.position.set((rnd() - 0.5) * 0.12, 0.1, (rnd() - 0.5) * 0.12); o.add(fl);
-    const bud = new THREE.Mesh(petalG, petalM); bud.scale.set(1.3, 3.2, 1.3); bud.rotation.x = -Math.PI / 2;
-    const ba = rnd() * TAU; bud.position.set(Math.cos(ba) * 0.3, 0.09, Math.sin(ba) * 0.3); o.add(bud);
-    o.rotation.y = rnd() * TAU;
-    const it = addItem(W, o, x, z, size, S, 'bob'); it.flower = fl;
+    h.add(face); h.userData.dir = dir;
+    return h;
+  };
+  spots.forEach(([x, z, size]) => {
+    const body = new THREE.Group(); body.position.y = R * 0.95; body.scale.set(1, 0.95, 1.15);
+    const A = half(0), B = half(1); body.add(A, B);
+    const o = new THREE.Group(); o.rotation.y = rnd() * TAU; o.add(body);
+    const it = addItem(W, o, x, z, size, S, 'melon'); it.halves = [A, B]; it.R = R;
   });
 }
 function buildIceCrystals(W, S, spots) {

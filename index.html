@@ -137,22 +137,33 @@ void main(){
   } else {
     p.y += 0.012*sin(uTime*1.7 + aRnd.x*40.)*g;
   }
-  // tap ripple: a soft lift near the finger plus a ring that runs outward
+  // tap = a physical slap: only what is right under the finger gets knocked up and scattered,
+  // flies on a ballistic arc (light leaves/petals/snow flutter down slower), lands, then quietly settles back
   float tapLift = 0.; vec2 tapPush = vec2(0.);
+  float isBlade = (aShape > 4.5 && aShape < 5.5) ? 1. : 0.;
+  float light = (aShape > 6.5 || (aShape > 0.5 && aShape < 2.5) || (aShape > 3.5 && aShape < 4.5)) ? 1. : 0.;
   for(int i = 0; i < 4; i++){
     vec4 tp = uTaps[i];
     float ta = uTime - tp.z;
-    if(ta < 0. || ta > 3.5) continue;
+    if(ta < 0. || ta > 3.6) continue;
     vec2 dv = p.xz - tp.xy; float d = length(dv);
-    float wave = exp(-pow((d - ta*3.)/0.55, 2.))*exp(-ta*1.2);
-    float core = exp(-d*d*0.9)*exp(-ta*1.3)*smoothstep(0., 0.2, ta);
-    float k = (wave*0.45 + core)*tp.w;
-    tapLift += k; tapPush += dv/(d + 0.05)*k;
+    float k = exp(-d*d*2.4)*tp.w*uTapAmp;           // ~0.7 units reach
+    if(k < 0.02) continue;
+    float grav = mix(9.5, 3.2, light);
+    float v0 = k*(2. + aRnd.z*2.2);
+    float fly = 2.*v0/grav;
+    float t = min(ta, fly);
+    tapLift += max(0., v0*t - 0.5*grav*t*t);
+    float an = (aRnd.x - 0.5)*1.4;
+    vec2 dir = dv/(d + 0.03);
+    dir = vec2(dir.x*cos(an) - dir.y*sin(an), dir.x*sin(an) + dir.y*cos(an));
+    float back = 1. - smoothstep(2.3, 3.5, ta);
+    tapPush += dir*k*(0.35 + aRnd.x*0.8)*smoothstep(0., max(fly, 0.05), ta)*back;
+    tapPush += vec2(sin(ta*7. + aRnd.x*30.), cos(ta*6. + aRnd.z*30.))*0.06*light*max(0., v0*t - 0.5*grav*t*t);
   }
-  tapLift *= uTapAmp*g; tapPush *= uTapAmp*g;
-  float isBlade = (aShape > 4.5 && aShape < 5.5) ? 1. : 0.;
-  p.y += tapLift*mix(0.25 + aRnd.z*1.1, 0.1, isBlade);
-  p.xz += tapPush*(0.18 + aRnd.x*0.3)*(1. + isBlade) + vec2(sin(uTime*3. + aRnd.x*20.), cos(uTime*2.6 + aRnd.z*20.))*tapLift*0.12;
+  tapLift *= g*(1. - 0.9*isBlade); tapPush *= g*(1. - 0.6*isBlade);
+  p.y += tapLift;
+  p.xz += tapPush;
   float beam = 0.;
   if(uBeamOn > 0.){ float a = atan(p.x, -p.z)/6.2832; beam = exp(-fract(uBeam - a)*22.)*uBeamOn; }
   vec2 dir = normalize(p.xz + vec2(0.0001));
@@ -632,8 +643,8 @@ function addItem(W, obj, x, z, size, S, kind) {
 function pokeItems(W, x, z) {
   (W.items || []).forEach(it => {
     const d = Math.hypot(it.x0 - x, it.z0 - z);
-    if (d > 2.6 || it.holder.scale.x < 0.05) return;
-    it.hopT = time + d / 3; it.hopA = 1 - (d / 2.6) * 0.6; it.puff = it.kind === 'shake';
+    if (d > 1.3 || it.holder.scale.x < 0.05) return;
+    it.hopT = time + d * 0.08; it.hopA = 1 - (d / 1.3) * 0.5; it.puff = it.kind === 'shake';
   });
 }
 function tickItems(W, T) {
@@ -876,8 +887,8 @@ function tapAt(cx, cy) {
   if (!_ray.ray.intersectPlane(_ground, _hit) || Math.hypot(_hit.x, _hit.z) > 6.4) return;
   const x = _hit.x, z = _hit.z;
   tapI = (tapI + 1) % 4; SH.uTaps.value[tapI].set(x, z, time, 1);
-  const n = cur.def.key === 'winter' ? 40 : 22;
-  for (let i = 0; i < n; i++) { const a = rnd() * TAU, rr = rnd() * 0.9; spawnSpark(x + Math.cos(a) * rr, 0.08 + rnd() * 0.3, z + Math.sin(a) * rr, 0.08 + rnd() * 0.12, 0.7 + rnd() * 0.6, 0.35 + rnd() * 0.7); }
+  const n = cur.def.key === 'winter' ? 18 : 10;
+  for (let i = 0; i < n; i++) { const a = rnd() * TAU, rr = rnd() * 0.45; spawnSpark(x + Math.cos(a) * rr, 0.08 + rnd() * 0.3, z + Math.sin(a) * rr, 0.08 + rnd() * 0.12, 0.7 + rnd() * 0.6, 0.35 + rnd() * 0.7); }
   pokeItems(cur, x, z);
   flyTo = { x, z, until: time + 3.5 };
   dragonflies.forEach((d, i) => { d.tgt.set(x + (rnd() - 0.5) * 1.4, 0.55 + rnd() * 0.5, z + (rnd() - 0.5) * 1.4); d.next = time + 1.4 + i * 0.3; });

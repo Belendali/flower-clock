@@ -73,7 +73,34 @@ const sunLight = new THREE.DirectionalLight(0xffffff, 1.5);
 sunLight.position.set(3, 8, 5);
 scene.add(sunLight);
 
-const SH = { uTime: { value: 0 }, uPx: { value: 1000 } };
+function mapleTexture() {
+  // a real maple leaf: 5 pointed, toothed lobes (top biggest, bottom pair small), deep notches, veins and a stem
+  const N = 256, cv = document.createElement('canvas'); cv.width = cv.height = N;
+  const x = cv.getContext('2d'), cx = N / 2, cy = N * 0.56, S = N * 0.43;
+  const lobes = [[Math.PI / 2, 1, 0.5], [Math.PI / 2 + 0.98, 0.86, 0.47], [Math.PI / 2 - 0.98, 0.86, 0.47], [Math.PI / 2 + 1.95, 0.52, 0.4], [Math.PI / 2 - 1.95, 0.52, 0.4]];
+  const rAt = th => {
+    let r = 0.27;
+    for (const [a, L, w] of lobes) {
+      let d = Math.abs(Math.atan2(Math.sin(th - a), Math.cos(th - a))) / w;
+      if (d >= 1) continue;
+      const t = (d * 4.2) % 1, tooth = d > 0.12 ? 1 - Math.abs(t - 0.5) * 2 : 0;
+      r = Math.max(r, L * Math.pow(1 - d, 1.15) * (1 + 0.13 * tooth));
+    }
+    return r;
+  };
+  x.fillStyle = '#fff'; x.beginPath();
+  for (let i = 0; i <= 720; i++) { const th = i / 720 * TAU, r = rAt(th) * S; x.lineTo(cx + Math.cos(th) * r, cy - Math.sin(th) * r); }
+  x.fill();
+  x.globalCompositeOperation = 'source-atop';
+  const g = x.createRadialGradient(cx, cy, 0, cx, cy, S); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(120,120,120,.55)');
+  x.fillStyle = g; x.fillRect(0, 0, N, N);
+  x.strokeStyle = 'rgba(90,90,90,.85)'; x.lineCap = 'round';
+  for (const [a, L] of lobes) { x.lineWidth = N * 0.012; x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + Math.cos(a) * L * S * 0.86, cy - Math.sin(a) * L * S * 0.86); x.stroke(); }
+  x.globalCompositeOperation = 'source-over';
+  x.strokeStyle = '#8a8a8a'; x.lineWidth = N * 0.018; x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + S * 0.05, cy + S * 0.5); x.stroke();
+  const t = new THREE.CanvasTexture(cv); t.minFilter = THREE.LinearMipmapLinearFilter; return t;
+}
+const SH = { uTime: { value: 0 }, uPx: { value: 1000 }, uLeaf: { value: mapleTexture() } };
 
 function glowTexture(inner = 'rgba(255,255,255,1)', mid = 'rgba(255,240,200,0.35)') {
   const cv = document.createElement('canvas'); cv.width = cv.height = 128;
@@ -154,6 +181,7 @@ void main(){
   vPet = aRnd.z > 0.5 ? 5. : 6.;
 }`;
 const LIFE_FS = `
+uniform sampler2D uLeaf;
 varying vec3 vCol; varying float vRot, vA, vShape, vPet;
 void main(){
   vec2 p = gl_PointCoord - 0.5;
@@ -202,10 +230,9 @@ void main(){
     m = smoothstep(1., 0.6, r)*(0.3 + 0.5*rays*smoothstep(0.15, 0.9, r)) + exp(-r*r*10.)*0.8;
   } else if(vShape < 7.5){
     float a = atan(q.y, q.x);
-    float edge = 0.5 + 0.44*pow(abs(cos(2.5*a)), 1.4) - 0.06*abs(sin(7.5*a));
-    m = smoothstep(edge + 0.03, edge - 0.07, r);
-    float vein = smoothstep(0.06, 0.0, abs(sin(2.5*a))*r)*step(r, edge - 0.1);
-    col *= (0.68 + 0.42*(1. - r))*(1. - 0.22*vein);
+    vec4 lt = texture2D(uLeaf, q + 0.5);
+    m = lt.a;
+    col *= 0.35 + 0.75*lt.r;
   } else {
     vec2 c = q*2.;
     float w = 0.52 - 0.2*c.y;                       // narrower toward the tip
@@ -485,17 +512,20 @@ const FACES = [
       for (let k = 0; k < 5; k++) f.add(x + (rnd() - 0.5) * 0.14, 0.08, z + (rnd() - 0.5) * 0.14, b + rnd() * 0.2, 0.12 + rnd() * 0.06, rgb(0.24 + rnd() * 0.04, 0.8, 0.38 + rnd() * 0.08), 5, 3); } },
   { key: 'autumn', en: 'Autumn', nbf: 0, mode: 3, wind: [1, 0.3], step: 5, ringN: 300,
     ground(g, x, y, z, b) {
-      if (rnd() < 0.3) g.add(x, y, z, b, 0.11 + rnd() * 0.07, rgb(0.03 + rnd() * 0.08, 0.75, 0.14 + rnd() * 0.1), 7);
+      if (rnd() < 0.3) g.add(x, y, z, b, 0.08 + rnd() * rnd() * 0.2, rgb(0.03 + rnd() * 0.08, 0.75, 0.14 + rnd() * 0.1), 7);
       else g.add(x, y, z, b, 0.07 + rnd() * 0.07, rgb(0.06 + rnd() * 0.05, 0.6, 0.08 + rnd() * 0.07), 0); },
-    digit(u, f, x, y, z, b) { f.add(x, y, z, b, 0.16 + rnd() * 0.05, rgb(0.13 - u * 0.13 + (rnd() - 0.5) * 0.02, 1, 0.52 + rnd() * 0.06), 7); },
-    ring(a, f, x, y, z, b) {
-      if (rnd() < 0.82) f.add(x, y, z, b, 0.16 + rnd() * 0.06, rgb(0.09 + rnd() * 0.05, 0.95, 0.52), 7);
-      else f.add(x, y + 0.08, z, b, 0.32 + rnd() * 0.06, rgb(0.075, 0.55, 0.56), 8); },
+    digit(u, f, x, y, z, b) { f.add(x, y + 0.02 * rnd(), z, b, 0.11 + rnd() * rnd() * 0.17, rgb(0.13 - u * 0.13 + (rnd() - 0.5) * 0.02, 1, 0.55 + rnd() * 0.06), 7); },
+    ring(a, f, x, y, z, b) { f.add(x, y, z, b, 0.1 + rnd() * rnd() * 0.16, rgb(0.09 + rnd() * 0.05, 0.95, 0.55), 7); },
     accentN: 420,
-    accent(f, glow, x, z, b) { const k = rnd();
-      if (k < 0.07) f.add(x, 0.1, z, b, 0.3 + rnd() * 0.06, rgb(0.075, 0.55, 0.54), 8);
-      else if (k < 0.65) f.add(x, 0.1, z, b, 0.14 + rnd() * 0.06, rgb(0.03 + rnd() * 0.08, 0.9, 0.5), 7, 2);
-      else f.add(x, 0.06, z, b, 0.13 + rnd() * 0.05, rgb(rnd() * 0.11, 0.85, 0.45), 7); } },
+    accent(f, glow, x, z, b) {
+      if (rnd() < 0.6) f.add(x, 0.1, z, b, 0.1 + rnd() * rnd() * 0.2, rgb(0.03 + rnd() * 0.08, 0.9, 0.52), 7, 2);
+      else f.add(x, 0.06, z, b, 0.1 + rnd() * rnd() * 0.16, rgb(rnd() * 0.11, 0.85, 0.47), 7); },
+    extra(W, S) {
+      const spots = [];
+      for (let i = 0; i < 7; i++) { const [x, z] = polar((i + 0.3 + rnd() * 0.4) / 7, R_RING + (rnd() - 0.5) * 0.3); spots.push([x, z, 0.46 + rnd() * 0.1]); }
+      for (let i = 0; i < 5; i++) { const [x, z] = polar((i + 0.1 + rnd() * 0.8) / 5, rnd() < 0.5 ? 1.3 + rnd() * 0.4 : 5.3 + rnd() * 0.3); spots.push([x, z, 0.4 + rnd() * 0.1]); }
+      buildPineCones(W, S, spots);
+    } },
   { key: 'winter', en: 'Winter', nbf: 0,
     ground(g, x, y, z, b) { g.add(x, y * 0.5, z, b, 0.05 + rnd() * 0.05, rgb(0.58 + rnd() * 0.04, 0.35, 0.15 + rnd() * 0.15), 2); },
     digit(u, f, x, y, z, b) { f.add(x, y + 0.03, z, b, 0.12 + rnd() * 0.04, rgb(0.55 + rnd() * 0.04, 0.9, 0.86 + rnd() * 0.08), 4); },
@@ -537,6 +567,58 @@ function buildFace(W, F, S) {
   layer(W, g, { order: 1 });
   layer(W, f, { order: 2 });
   layer(W, glow, { additive: true, order: 3 });
+  if (F.extra) F.extra(W, S);
+}
+function pineConeGeometry() {
+  // spiral of open woody scales around an egg-shaped core (golden-angle phyllotaxis)
+  const scale = new THREE.SphereGeometry(1, 8, 5).toNonIndexed();
+  scale.scale(0.62, 0.2, 1); scale.translate(0, 0, 1);
+  const sp = scale.attributes.position, sn = scale.attributes.normal, n = sp.count;
+  const pos = [], nor = [], col = [], o = new THREE.Object3D(), v = new THREE.Vector3(), nm = new THREE.Matrix3();
+  const dark = new THREE.Color(0x2a160a), mid = new THREE.Color(0x6b3e1f), tip = new THREE.Color(0xb98552);
+  const COUNT = 86;
+  for (let i = 0; i < COUNT; i++) {
+    const t = (i + 0.5) / COUNT, phi = i * 2.39996;
+    const R = 0.5 * Math.pow(Math.sin(Math.PI * (0.1 + 0.88 * t)), 0.75) * (1 - 0.3 * t) + 0.04;
+    const y = -0.55 + t * 1.25, sz = 0.07 + R * 0.34;
+    o.position.set(Math.cos(phi) * R * 0.45, y, Math.sin(phi) * R * 0.45);
+    o.scale.setScalar(sz); o.lookAt(o.position.x + Math.cos(phi), y + 0.55 + t * 0.9, o.position.z + Math.sin(phi));
+    o.updateMatrix(); nm.getNormalMatrix(o.matrix);
+    const shade = 0.75 + rnd() * 0.35;
+    for (let k = 0; k < n; k++) {
+      v.fromBufferAttribute(sp, k); const zz = v.z / 2;
+      v.applyMatrix4(o.matrix); pos.push(v.x, v.y, v.z);
+      v.fromBufferAttribute(sn, k).applyMatrix3(nm).normalize(); nor.push(v.x, v.y, v.z);
+      const c = zz < 0.6 ? dark.clone().lerp(mid, zz / 0.6) : mid.clone().lerp(tip, (zz - 0.6) / 0.4);
+      col.push(c.r * shade, c.g * shade, c.b * shade);
+    }
+  }
+  const core = new THREE.SphereGeometry(0.22, 12, 10).toNonIndexed(); core.scale(1, 2.6, 1); core.translate(0, 0.05, 0);
+  const cp = core.attributes.position, cn = core.attributes.normal;
+  for (let k = 0; k < cp.count; k++) { pos.push(cp.getX(k), cp.getY(k), cp.getZ(k)); nor.push(cn.getX(k), cn.getY(k), cn.getZ(k)); col.push(dark.r, dark.g, dark.b); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  scale.dispose(); core.dispose();
+  return g;
+}
+function buildPineCones(W, S, spots) {
+  const geo = pineConeGeometry();
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
+  W.cones = spots.map(([x, z, size]) => {
+    const holder = new THREE.Group(), m = new THREE.Mesh(geo, mat);
+    m.rotation.set(0, 0, Math.PI / 2 - 0.12); m.rotation.y = rnd() * TAU;  // lying on its side
+    holder.position.set(x, size * 0.4, z); holder.rotation.y = rnd() * TAU;
+    holder.add(m); holder.scale.setScalar(0); W.props.add(holder);
+    return { holder, size, x0: x, birth: angFrac(x, z) * S * 0.97 + 0.35, k: rnd() };
+  });
+  W.tick = T => W.cones.forEach(c => {
+    const g = T.inGap ? 0 : easeBackJS(clamp((T.l - c.birth) / 0.8, 0, 1));
+    const w = smooth(T.wither * 1.6 - c.k * 0.6);
+    c.holder.scale.setScalar(Math.max(1e-4, c.size * g * (1 - w)));
+    c.holder.position.x = c.x0 + w * w * 3;
+  });
 }
 const BASE = {
   SWEEP: 11, HOLD: 2.4, WITHER: 2.2, GAP: 0.7, cam: { y: -0.4, w: 6.6, h: 7.1 },
@@ -576,6 +658,7 @@ const BASE = {
     return out.set(Math.sin(ang) * r, y, -Math.cos(ang) * r);
   },
   update(W, T, dt) {
+    if (W.tick) W.tick(T, dt);
     const landAng = T.prog * TAU, l = T.l;
     const s1 = T.inGap ? 0 : clamp(l / 0.45, 0, 1), s0 = clamp((l - this.SWEEP) / 0.45, 0, 1);
     W.head.rotation.y = Math.PI / 2 - (landAng + W.streams[0].bend);
@@ -618,7 +701,7 @@ function buildWorld(i) {
   W.shrink.push(W.props);
   W.root.add(W.props);
   W.U = { uT: { value: -1 }, uWither: { value: 0 }, uOut: { value: 0 }, uMode: { value: def.mode }, uFlash: { value: def.flash ?? 0.6 }, uBase: { value: def.base ?? 1 },
-    uWind: { value: new THREE.Vector2(...(def.wind || [1, 0])).normalize() }, uBeam: { value: 0 }, uBeamOn: { value: 0 }, uTime: SH.uTime, uPx: SH.uPx };
+    uWind: { value: new THREE.Vector2(...(def.wind || [1, 0])).normalize() }, uBeam: { value: 0 }, uBeamOn: { value: 0 }, uTime: SH.uTime, uPx: SH.uPx, uLeaf: SH.uLeaf };
   seed = 7 + i * 101;
   def.build(W);
   scene.add(W.root);

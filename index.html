@@ -940,6 +940,7 @@ document.fonts?.ready.then(() => placeThumb(true));
 
 // ================= switching =================
 const keyIndex = k => Math.max(0, WORLDS.findIndex(w => w.key === (k === 'clock' ? 'spring' : k)));
+if (Q.has('hold')) WORLDS.forEach(w => { w.HOLD = 999; });  // testing: keep the grown face on screen
 let idx = keyIndex(location.hash.slice(1) || Q.get('w') || 'spring');
 let cur = buildWorld(idx);
 cur.t = T_OFFSET;

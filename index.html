@@ -7,21 +7,30 @@
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden;-webkit-user-select:none;user-select:none}
   canvas{display:block;touch-action:none}
-  #modes{position:fixed;left:50%;transform:translateX(-50%);bottom:max(calc(env(safe-area-inset-bottom) + 18px),5vh);display:flex;gap:4px;padding:4px;
-    border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.13);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
-  #modes button{all:unset;box-sizing:border-box;cursor:pointer;min-width:0;height:44px;padding:0 16px;border-radius:999px;text-align:center;
-    font:500 15px/44px "Avenir Next","Helvetica Neue",system-ui,sans-serif;color:rgba(255,255,255,.72);transition:background .35s,color .35s}
-  #modes button:hover{color:#fff}
-  #modes button[aria-pressed=true]{background:rgba(255,255,255,.92);color:#0b0b10}
-  #modes button:focus-visible{outline:2px solid #8fd3ff;outline-offset:2px}
-  @media (prefers-reduced-motion:reduce){#modes button{transition:none}}
+  #modes{position:fixed;left:50%;transform:translateX(-50%);bottom:max(calc(env(safe-area-inset-bottom) + 18px),5vh);display:flex;gap:2px;padding:3px;
+    border-radius:999px;background:linear-gradient(180deg,rgba(255,255,255,.11),rgba(255,255,255,.035));border:1px solid rgba(255,255,255,.14);
+    backdrop-filter:blur(18px) saturate(160%);-webkit-backdrop-filter:blur(18px) saturate(160%);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 -1px 0 rgba(255,255,255,.04),0 8px 28px rgba(0,0,0,.4)}
+  #thumb{position:absolute;top:3px;left:3px;height:32px;width:60px;border-radius:999px;pointer-events:none;
+    background:linear-gradient(180deg,rgba(255,255,255,.30),rgba(255,255,255,.09) 55%,rgba(255,255,255,.14));border:1px solid rgba(255,255,255,.34);box-sizing:border-box;
+    box-shadow:inset 0 1px 1px rgba(255,255,255,.55),inset 0 -3px 8px rgba(255,255,255,.08),0 2px 10px rgba(0,0,0,.28);
+    backdrop-filter:blur(6px) saturate(190%);-webkit-backdrop-filter:blur(6px) saturate(190%);
+    transition:left .5s cubic-bezier(.3,1.35,.45,1),width .5s cubic-bezier(.3,1.35,.45,1),transform .25s ease}
+  #thumb.moving{transform:scale(1.1,.86)}
+  #modes button{all:unset;position:relative;box-sizing:border-box;cursor:pointer;min-width:0;height:32px;padding:0 13px;border-radius:999px;text-align:center;
+    font:500 13px/32px "Avenir Next","Helvetica Neue",system-ui,sans-serif;letter-spacing:.01em;color:rgba(255,255,255,.6);transition:color .35s}
+  #modes button:hover{color:rgba(255,255,255,.9)}
+  #modes button[aria-pressed=true]{color:#fff;text-shadow:0 0 10px rgba(255,255,255,.35)}
+  #modes button:focus{outline:none}
+  #modes button:focus-visible{outline:1.5px solid rgba(255,255,255,.55);outline-offset:1px}
+  @media (prefers-reduced-motion:reduce){#thumb,#modes button{transition:none}}
 </style>
 <script type="importmap">
 {"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}
 </script>
 </head>
 <body>
-<nav id="modes" aria-label="Season"><button type="button" data-k="spring">Spring</button><button type="button" data-k="summer">Summer</button><button type="button" data-k="autumn">Autumn</button><button type="button" data-k="winter">Winter</button></nav>
+<nav id="modes" aria-label="Season"><span id="thumb" aria-hidden="true"></span><button type="button" data-k="spring">Spring</button><button type="button" data-k="summer">Summer</button><button type="button" data-k="autumn">Autumn</button><button type="button" data-k="winter">Winter</button></nav>
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -852,7 +861,23 @@ function aimCamera(def, instant) {
 
 // ================= switcher =================
 const modeBtns = [...document.querySelectorAll('#modes button')];
-function markMode(k) { modeBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.k === k))); }
+const thumb = document.getElementById('thumb');
+let thumbK = null;
+function placeThumb(instant) {
+  const b = modeBtns.find(b => b.dataset.k === thumbK); if (!b) return;
+  if (instant) thumb.style.transition = 'none';
+  thumb.style.left = b.offsetLeft + 'px'; thumb.style.width = b.offsetWidth + 'px';
+  if (instant) { thumb.offsetWidth; thumb.style.transition = ''; }
+}
+function markMode(k) {
+  const first = thumbK === null, moved = !first && thumbK !== k;
+  thumbK = k;
+  modeBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.k === k)));
+  placeThumb(first);
+  if (moved) { thumb.classList.add('moving'); setTimeout(() => thumb.classList.remove('moving'), 260); }  // squish while it slides
+}
+addEventListener('resize', () => placeThumb(true));
+document.fonts?.ready.then(() => placeThumb(true));
 
 // ================= switching =================
 const keyIndex = k => Math.max(0, WORLDS.findIndex(w => w.key === (k === 'clock' ? 'spring' : k)));
@@ -926,7 +951,7 @@ renderer.domElement.addEventListener('pointerup', e => {
   down = null;
   if (moved < 10 && quick) tapAt(e.clientX, e.clientY);
 });
-modeBtns.forEach(b => b.addEventListener('click', () => go(keyIndex(b.dataset.k))));
+modeBtns.forEach(b => b.addEventListener('click', e => { go(keyIndex(b.dataset.k)); if (e.detail) b.blur(); }));
 addEventListener('keydown', e => {
   if (e.key === 'ArrowRight' || e.key === ' ') go(idx + 1);
   if (e.key === 'ArrowLeft') go(idx - 1);

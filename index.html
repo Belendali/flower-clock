@@ -513,7 +513,7 @@ const _bf = new THREE.Vector3();
 // ---- 1. Seasons ----
 const SEASONS = [
   { name: 'SPRING', ink: '#ff86bd' },
-  { name: 'SUMMER', ink: '#ffd84a' },
+  { name: 'SUMMER', ink: '#ffe066' },
   { name: 'AUTUMN', ink: '#ff6a3d' },
   { name: 'WINTER', ink: '#8fd3ff' },
 ];
@@ -533,18 +533,18 @@ WORLDS.push({
       const x = Math.sin(th) * r, z = -Math.cos(th) * r, a = angFrac(x, z), q = seasonOf(a, r, th), b = born(a, r);
       if (q === 0) g.add(x, rnd() * 0.06, z, b, 0.07 + rnd() * 0.08, rgb(0.26 + rnd() * 0.07, 0.62, 0.24 + rnd() * 0.14), 0);
       else if (q === 1) g.add(x, rnd() * 0.06, z, b, 0.07 + rnd() * 0.08, rgb(0.29 + rnd() * 0.07, 0.7, 0.09 + rnd() * 0.13), 0);
-      else if (q === 2) g.add(x, 0.02 + rnd() * 0.07, z, b, 0.09 + rnd() * 0.07, rgb(0.08 + rnd() * 0.05, 0.75, 0.22 + rnd() * 0.16), 5, 3);
-      else g.add(x, rnd() * 0.03, z, b, 0.065 + rnd() * 0.05, rgb(0.58, 0.4, 0.64 + rnd() * 0.16), 2);
+      else if (q === 2) g.add(x, 0.02 + rnd() * 0.07, z, b, 0.09 + rnd() * 0.07, rgb(0.08 + rnd() * 0.05, 0.6, 0.14 + rnd() * 0.12), 5, 3);
+      else g.add(x, rnd() * 0.03, z, b, 0.06 + rnd() * 0.045, rgb(0.6, 0.35, 0.42 + rnd() * 0.14), 2);
     }
     // what each season grows
     for (let i = 0; i < 2600 * DENS; i++) {
       const r = 0.9 + 4.7 * Math.sqrt(rnd()), q = (rnd() * 4) | 0, a = (q + 0.03 + rnd() * 0.94) / 4;
-      if (Math.abs(r - R_WORD) < 0.55 && Math.abs(a - (q / 4 + 0.125)) < 0.08) continue;
+      if (Math.abs(r - R_WORD) < 0.75 && Math.abs(a - (q / 4 + 0.125)) < 0.1) continue;
       const [x, z] = polar(a, r), b = born(a, r) + 0.3, k = rnd();
       if (q === 0) f.add(x, 0.08, z, b, 0.09 + rnd() * 0.05, k < 0.78 ? rgb(0.94 + rnd() * 0.03, 0.85, 0.78) : [1, 0.97, 0.95], 1);
-      else if (q === 1) { if (k < 0.4) glow.add(x, 0.3 + rnd() * 0.6, z, b, 0.1 + rnd() * 0.05, rgb(0.2, 1, 0.6), 2, 1); else f.add(x, 0.1, z, b, 0.12 + rnd() * 0.05, rgb(0.12 + rnd() * 0.03, 1, 0.52), 1); }
+      else if (q === 1) { if (k < 0.4) glow.add(x, 0.3 + rnd() * 0.6, z, b, 0.1 + rnd() * 0.05, rgb(0.2, 1, 0.6), 2, 1); else if (k < 0.7) f.add(x, 0.1, z, b, 0.11 + rnd() * 0.05, rgb(0.12 + rnd() * 0.03, 1, 0.5), 1); }
       else if (q === 2) f.add(x, 0.09, z, b, 0.1 + rnd() * 0.05, rgb(rnd() * 0.07, 0.9, 0.48), 0, k < 0.15 ? 2 : 0);
-      else { if (k < 0.3) glow.add(x, 0.1, z, b, 0.15 + rnd() * 0.08, [0.85, 0.92, 1], 4, 2); else if (k < 0.6) f.add(x, 0.08, z, b, 0.08 + rnd() * 0.04, rgb(0.97, 0.85, 0.52), 1); }
+      else { if (k < 0.22) glow.add(x, 0.1, z, b, 0.13 + rnd() * 0.07, [0.6, 0.7, 0.85], 4, 2); else if (k < 0.6) f.add(x, 0.08, z, b, 0.08 + rnd() * 0.04, rgb(0.97, 0.85, 0.52), 1); }
     }
     // season names in flowers
     SEASONS.forEach((sn, q) => {

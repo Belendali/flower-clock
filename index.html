@@ -148,6 +148,7 @@ void main(){
     if(ta < 0. || ta > 3.6) continue;
     vec2 dv = p.xz - tp.xy; float d = length(dv);
     float k = exp(-d*d*2.4)*tp.w*uTapAmp;           // ~0.7 units reach
+    k *= step(fract(aRnd.x*7.31 + aRnd.z*3.7), 0.5)*(aShape < 0.5 ? 0.35 : 1.);  // only some pieces fly; the ground stays covered
     if(k < 0.02) continue;
     float grav = mix(9.5, 3.2, light);
     float v0 = k*(2. + aRnd.z*2.2);
@@ -158,7 +159,7 @@ void main(){
     vec2 dir = dv/(d + 0.03);
     dir = vec2(dir.x*cos(an) - dir.y*sin(an), dir.x*sin(an) + dir.y*cos(an));
     float back = 1. - smoothstep(2.3, 3.5, ta);
-    tapPush += dir*k*(0.35 + aRnd.x*0.8)*smoothstep(0., max(fly, 0.05), ta)*back;
+    tapPush += dir*k*(0.12 + aRnd.x*0.35)*smoothstep(0., max(fly, 0.05), ta)*back;
     tapPush += vec2(sin(ta*7. + aRnd.x*30.), cos(ta*6. + aRnd.z*30.))*0.06*light*max(0., v0*t - 0.5*grav*t*t);
   }
   tapLift *= g*(1. - 0.9*isBlade); tapPush *= g*(1. - 0.6*isBlade);

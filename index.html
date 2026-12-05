@@ -74,30 +74,25 @@ sunLight.position.set(3, 8, 5);
 scene.add(sunLight);
 
 function mapleTexture() {
-  // a real maple leaf: 5 pointed, toothed lobes (top biggest, bottom pair small), deep notches, veins and a stem
+  // a maple leaf: five broad, pointed, toothed lobes (top biggest, bottom pair small), veins and a stem
   const N = 256, cv = document.createElement('canvas'); cv.width = cv.height = N;
-  const x = cv.getContext('2d'), cx = N / 2, cy = N * 0.56, S = N * 0.43;
-  const lobes = [[Math.PI / 2, 1, 0.5], [Math.PI / 2 + 0.98, 0.86, 0.47], [Math.PI / 2 - 0.98, 0.86, 0.47], [Math.PI / 2 + 1.95, 0.52, 0.4], [Math.PI / 2 - 1.95, 0.52, 0.4]];
-  const rAt = th => {
-    let r = 0.27;
-    for (const [a, L, w] of lobes) {
-      let d = Math.abs(Math.atan2(Math.sin(th - a), Math.cos(th - a))) / w;
-      if (d >= 1) continue;
-      const t = (d * 4.2) % 1, tooth = d > 0.12 ? 1 - Math.abs(t - 0.5) * 2 : 0;
-      r = Math.max(r, L * Math.pow(1 - d, 1.15) * (1 + 0.13 * tooth));
-    }
-    return r;
-  };
-  x.fillStyle = '#fff'; x.beginPath();
-  for (let i = 0; i <= 720; i++) { const th = i / 720 * TAU, r = rAt(th) * S; x.lineTo(cx + Math.cos(th) * r, cy - Math.sin(th) * r); }
-  x.fill();
+  const x = cv.getContext('2d'), cx = N / 2, cy = N * 0.58, S = N * 0.44;
+  const lobes = [[Math.PI / 2, 1], [Math.PI / 2 + 0.95, 0.9], [Math.PI / 2 - 0.95, 0.9], [Math.PI / 2 + 1.95, 0.58], [Math.PI / 2 - 1.95, 0.58]];
+  const side = [[0, 0.08], [0.22, 0.16], [0.36, 0.26], [0.44, 0.2], [0.58, 0.25], [0.66, 0.15], [0.77, 0.17], [0.85, 0.08], [1, 0]];
+  x.fillStyle = '#fff';
+  for (const [a, L] of lobes) {
+    const ux = Math.cos(a), uy = -Math.sin(a), vx = -uy, vy = ux, k = L * S;
+    const pt = (u, v) => x.lineTo(cx + (ux * u + vx * v) * k, cy + (uy * u + vy * v) * k);
+    x.beginPath(); side.forEach(([u, v]) => pt(u, v)); [...side].reverse().forEach(([u, v]) => pt(u, -v)); x.fill();
+  }
+  x.beginPath(); x.arc(cx, cy, S * 0.2, 0, TAU); x.fill();
   x.globalCompositeOperation = 'source-atop';
-  const g = x.createRadialGradient(cx, cy, 0, cx, cy, S); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(120,120,120,.55)');
+  const g = x.createRadialGradient(cx, cy, 0, cx, cy, S); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(150,150,150,.45)');
   x.fillStyle = g; x.fillRect(0, 0, N, N);
-  x.strokeStyle = 'rgba(90,90,90,.85)'; x.lineCap = 'round';
-  for (const [a, L] of lobes) { x.lineWidth = N * 0.012; x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + Math.cos(a) * L * S * 0.86, cy - Math.sin(a) * L * S * 0.86); x.stroke(); }
+  x.strokeStyle = 'rgba(110,110,110,.8)'; x.lineCap = 'round'; x.lineWidth = N * 0.01;
+  for (const [a, L] of lobes) { x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + Math.cos(a) * L * S * 0.85, cy - Math.sin(a) * L * S * 0.85); x.stroke(); }
   x.globalCompositeOperation = 'source-over';
-  x.strokeStyle = '#8a8a8a'; x.lineWidth = N * 0.018; x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + S * 0.05, cy + S * 0.5); x.stroke();
+  x.strokeStyle = '#999'; x.lineWidth = N * 0.016; x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + S * 0.04, cy + S * 0.48); x.stroke();
   const t = new THREE.CanvasTexture(cv); t.minFilter = THREE.LinearMipmapLinearFilter; return t;
 }
 const SH = { uTime: { value: 0 }, uPx: { value: 1000 }, uLeaf: { value: mapleTexture() } };
@@ -232,7 +227,7 @@ void main(){
     float a = atan(q.y, q.x);
     vec4 lt = texture2D(uLeaf, q + 0.5);
     m = lt.a;
-    col *= 0.35 + 0.75*lt.r;
+    col *= 0.5 + 0.62*lt.r;
   } else {
     vec2 c = q*2.;
     float w = 0.52 - 0.2*c.y;                       // narrower toward the tip
@@ -512,14 +507,14 @@ const FACES = [
       for (let k = 0; k < 5; k++) f.add(x + (rnd() - 0.5) * 0.14, 0.08, z + (rnd() - 0.5) * 0.14, b + rnd() * 0.2, 0.12 + rnd() * 0.06, rgb(0.24 + rnd() * 0.04, 0.8, 0.38 + rnd() * 0.08), 5, 3); } },
   { key: 'autumn', en: 'Autumn', nbf: 0, mode: 3, wind: [1, 0.3], step: 5, ringN: 300,
     ground(g, x, y, z, b) {
-      if (rnd() < 0.3) g.add(x, y, z, b, 0.08 + rnd() * rnd() * 0.2, rgb(0.03 + rnd() * 0.08, 0.75, 0.14 + rnd() * 0.1), 7);
+      if (rnd() < 0.3) g.add(x, y, z, b, 0.1 + rnd() * rnd() * 0.26, rgb(0.03 + rnd() * 0.08, 0.75, 0.15 + rnd() * 0.1), 7);
       else g.add(x, y, z, b, 0.07 + rnd() * 0.07, rgb(0.06 + rnd() * 0.05, 0.6, 0.08 + rnd() * 0.07), 0); },
-    digit(u, f, x, y, z, b) { f.add(x, y + 0.02 * rnd(), z, b, 0.11 + rnd() * rnd() * 0.17, rgb(0.13 - u * 0.13 + (rnd() - 0.5) * 0.02, 1, 0.55 + rnd() * 0.06), 7); },
-    ring(a, f, x, y, z, b) { f.add(x, y, z, b, 0.1 + rnd() * rnd() * 0.16, rgb(0.09 + rnd() * 0.05, 0.95, 0.55), 7); },
+    digit(u, f, x, y, z, b) { f.add(x, y + 0.02 * rnd(), z, b, 0.15 + rnd() * rnd() * 0.22, rgb(0.13 - u * 0.13 + (rnd() - 0.5) * 0.02, 1, 0.55 + rnd() * 0.06), 7); },
+    ring(a, f, x, y, z, b) { f.add(x, y, z, b, 0.14 + rnd() * rnd() * 0.22, rgb(0.09 + rnd() * 0.05, 0.95, 0.55), 7); },
     accentN: 420,
     accent(f, glow, x, z, b) {
-      if (rnd() < 0.6) f.add(x, 0.1, z, b, 0.1 + rnd() * rnd() * 0.2, rgb(0.03 + rnd() * 0.08, 0.9, 0.52), 7, 2);
-      else f.add(x, 0.06, z, b, 0.1 + rnd() * rnd() * 0.16, rgb(rnd() * 0.11, 0.85, 0.47), 7); },
+      if (rnd() < 0.6) f.add(x, 0.1, z, b, 0.14 + rnd() * rnd() * 0.28, rgb(0.03 + rnd() * 0.08, 0.9, 0.52), 7, 2);
+      else f.add(x, 0.06, z, b, 0.13 + rnd() * rnd() * 0.26, rgb(rnd() * 0.11, 0.85, 0.47), 7); },
     extra(W, S) {
       const spots = [];
       for (let i = 0; i < 7; i++) { const [x, z] = polar((i + 0.3 + rnd() * 0.4) / 7, R_RING + (rnd() - 0.5) * 0.3); spots.push([x, z, 0.46 + rnd() * 0.1]); }

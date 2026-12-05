@@ -200,11 +200,18 @@ void main(){
     float a = atan(q.y, q.x);
     float rays = 0.5 + 0.5*cos(a*18.);
     m = smoothstep(1., 0.6, r)*(0.3 + 0.5*rays*smoothstep(0.15, 0.9, r)) + exp(-r*r*10.)*0.8;
-  } else {
+  } else if(vShape < 7.5){
     float a = atan(q.y, q.x);
     float edge = 0.32 + 0.6*pow(abs(cos(2.5*a)), 2.2);
     m = smoothstep(edge + 0.04, edge - 0.08, r);
     col *= 0.7 + 0.45*(1. - r);
+  } else {
+    m = smoothstep(0.9, 0.78, r);
+    float hl = length(p - vec2(-0.17, -0.17))*2.;
+    col *= 0.5 + 0.55*(1. - r*r);
+    col = mix(col, vec3(1., 0.97, 0.9), smoothstep(0.3, 0.05, hl)*0.75);
+    vec2 st = p - vec2(0.02, -0.4);
+    m = max(m, smoothstep(0.05, 0.02, abs(st.x))*step(abs(st.y), 0.08)*0.9);
   }
   if(m < 0.03) discard;
   gl_FragColor = vec4(col, m*vA);
@@ -373,8 +380,56 @@ const butterflies = [['#fff6c8', '#ffd25a'], ['#ffffff', '#bfe3ff'], ['#ffe3f1',
   grp.position.set(Math.sin(i * 2.1) * 4, 0.8, -Math.cos(i * 2.1) * 4);
   return { grp, R, L, ph: rnd() * 10, vel: new THREE.Vector3(), vis: 0 };
 });
+function dfWingTexture(c1, c2) {
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 32;
+  const x = cv.getContext('2d');
+  x.shadowColor = c2; x.shadowBlur = 8;
+  const g = x.createLinearGradient(0, 0, 128, 0); g.addColorStop(0, '#ffffff'); g.addColorStop(0.35, c1); g.addColorStop(1, c2);
+  x.fillStyle = g; x.globalAlpha = 0.85;
+  x.beginPath(); x.ellipse(64, 16, 60, 10, 0, 0, TAU); x.fill();
+  x.globalAlpha = 1; x.shadowBlur = 0; x.strokeStyle = 'rgba(255,255,255,.75)'; x.lineWidth = 1.2;
+  x.beginPath(); x.moveTo(6, 16); x.lineTo(124, 15); x.stroke();
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const dragonflies = [['#c8fbff', '#36d3ff'], ['#e2ffd6', '#53e89a'], ['#e8e2ff', '#8fa2ff']].map(([c1, c2], i) => {
+  const wgeo = new THREE.PlaneGeometry(0.4, 0.085); wgeo.translate(0.2, 0, 0); wgeo.rotateX(-Math.PI / 2);
+  const wmat = new THREE.MeshBasicMaterial({ map: dfWingTexture(c1, c2), transparent: true, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+  const grp = new THREE.Group(), wings = [];
+  [[-0.035, 0.18, 1], [0.05, -0.16, 1], [-0.035, -0.18, -1], [0.05, 0.16, -1]].forEach(([z, yaw, side], k) => {
+    const piv = new THREE.Group(); piv.position.z = z; piv.rotation.y = yaw; piv.scale.x = side;
+    const w = new THREE.Mesh(wgeo, wmat); w.renderOrder = 7; piv.add(w); grp.add(piv); wings.push({ w, k });
+  });
+  const bmat = new THREE.MeshBasicMaterial({ color: new THREE.Color(c2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.006, 0.36, 6), bmat); body.rotation.x = Math.PI / 2; body.position.z = 0.1;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 8), bmat); head.position.z = -0.1;
+  body.renderOrder = head.renderOrder = 7; grp.add(body, head); scene.add(grp);
+  grp.position.set(Math.sin(i * 2.1) * 4, 1, -Math.cos(i * 2.1) * 4); grp.scale.setScalar(0);
+  return { grp, wings, ph: rnd() * 10, vel: new THREE.Vector3(), tgt: new THREE.Vector3(0, 1, 0), next: 0, vis: 0 };
+});
+function updateDragonflies(time, dt, W, out) {
+  dragonflies.forEach((d, i) => {
+    const want = !out && i < (W.def.ndf ?? 0) ? 1 : 0;
+    d.vis += (want - d.vis) * clamp(dt * 2.5, 0, 1);
+    d.grp.scale.setScalar(d.vis);
+    if (d.vis < 0.01) return;
+    if (time > d.next) {  // dart to a new spot, then hover
+      const [x, z] = polar(rnd(), 1.6 + rnd() * 3.6);
+      d.tgt.set(x, 0.7 + rnd() * 0.7, z); d.next = time + 0.9 + rnd() * 1.6;
+    }
+    if (out) _t.set(Math.sin(time * 3 + i * 2) * 0.6, 1.6, Math.cos(time * 3 + i * 2) * 0.6);
+    else _t.copy(d.tgt);
+    _t.y += Math.sin(time * 5 + d.ph) * 0.04;
+    _t.sub(d.grp.position).multiplyScalar(4.5);
+    d.vel.lerp(_t, clamp(dt * 6, 0, 1));
+    d.grp.position.addScaledVector(d.vel, dt);
+    if (d.vel.lengthSq() > 0.3) { let dy = Math.atan2(-d.vel.x, -d.vel.z) - d.grp.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); d.grp.rotation.y += dy * clamp(dt * 10, 0, 1); }
+    d.wings.forEach(({ w, k }) => { w.rotation.z = Math.sin(time * 46 + d.ph + (k % 2) * 1.6) * 0.32; });
+    if (rnd() < dt * 4) spawnSpark(d.grp.position.x, d.grp.position.y - 0.03, d.grp.position.z, 0.1, 0.5, -0.1);
+  });
+}
 const _t = new THREE.Vector3();
 function updateButterflies(time, dt, W, T, out) {
+  updateDragonflies(time, dt, W, out);
   butterflies.forEach((b, i) => {
     const want = !out && i < (W.def.nbf ?? 3) ? 1 : 0;
     b.vis += (want - b.vis) * clamp(dt * 2.5, 0, 1);
@@ -417,36 +472,38 @@ const FACES = [
     accentN: 340,
     accent(f, glow, x, z, b) { const k = rnd();
       f.add(x, 0.07, z, b, 0.06 + rnd() * 0.07, k < 0.35 ? rgb(0.13, 0.95, 0.62) : k < 0.6 ? rgb(0.95, 0.7, 0.75) : k < 0.8 ? rgb(0.6, 0.8, 0.7) : [1, 1, 0.92], 1); } },
-  { key: 'summer', en: 'Summer', nbf: 2,
-    ground(g, x, y, z, b) { const br = rnd();
-      g.add(x, y, z, b, 0.07 + rnd() * 0.09, br > 0.92 ? rgb(0.2 + rnd() * 0.05, 0.85, 0.4) : rgb(0.3 + rnd() * 0.06, 0.75, 0.07 + rnd() * 0.12), 0); },
-    digit(u, f, x, y, z, b) { f.add(x, y, z, b, 0.09 + rnd() * 0.04, rgb(0.14 - u * 0.19 + (rnd() - 0.5) * 0.02, 1, 0.52 + rnd() * 0.06), 1); },
-    ring(a, f, x, y, z, b) { f.add(x, y, z, b, 0.11 + rnd() * 0.06, rgb(0.12 + rnd() * 0.03, 1, 0.5), 1); },
-    accentN: 560,
+  { key: 'summer', en: 'Summer', nbf: 0, ndf: 3, step: 3, ringN: 1000,
+    ground(g, x, y, z, b) {
+      if (rnd() < 0.55) g.add(x, y + 0.02, z, b, 0.09 + rnd() * 0.08, rgb(0.27 + rnd() * 0.07, 0.75, 0.1 + rnd() * 0.12), 5, 3);
+      else g.add(x, y, z, b, 0.07 + rnd() * 0.08, rgb(0.3 + rnd() * 0.06, 0.7, 0.07 + rnd() * 0.1), 0); },
+    digit(u, f, x, y, z, b) { f.add(x, y, z, b, 0.11 + rnd() * 0.05, rgb(0.5 - u * 0.3 + (rnd() - 0.5) * 0.02, 0.9, 0.56 + rnd() * 0.08), 5, 3); },
+    ring(a, f, x, y, z, b) { f.add(x, y + 0.03, z, b, 0.13 + rnd() * 0.06, rgb(0.19 + rnd() * 0.05, 0.85, 0.5 + rnd() * 0.08), 5, 3); },
+    accentN: 260,
+    accent(f, glow, x, z, b) {
+      for (let k = 0; k < 5; k++) f.add(x + (rnd() - 0.5) * 0.14, 0.08, z + (rnd() - 0.5) * 0.14, b + rnd() * 0.2, 0.12 + rnd() * 0.06, rgb(0.24 + rnd() * 0.04, 0.8, 0.38 + rnd() * 0.08), 5, 3); } },
+  { key: 'autumn', en: 'Autumn', nbf: 0, mode: 3, wind: [1, 0.3], ringN: 420,
+    ground(g, x, y, z, b) {
+      if (rnd() < 0.45) g.add(x, y, z, b, 0.08 + rnd() * 0.06, rgb(0.02 + rnd() * 0.1, 0.8, 0.2 + rnd() * 0.13), 7);
+      else g.add(x, y, z, b, 0.07 + rnd() * 0.07, rgb(0.06 + rnd() * 0.06, 0.65, 0.13 + rnd() * 0.09), 0); },
+    digit(u, f, x, y, z, b) { f.add(x, y, z, b, 0.11 + rnd() * 0.04, rgb(0.13 - u * 0.13 + (rnd() - 0.5) * 0.02, 1, 0.52 + rnd() * 0.06), 7); },
+    ring(a, f, x, y, z, b) {
+      if (rnd() < 0.35) { f.add(x, y, z, b, 0.1 + rnd() * 0.04, rgb(0.1 + rnd() * 0.05, 0.85, 0.42), 7); return; }
+      const k = rnd(), c = k < 0.4 ? rgb(0.99, 0.85, 0.47) : k < 0.75 ? rgb(0.065, 0.95, 0.5) : k < 0.9 ? rgb(0.14, 0.95, 0.52) : rgb(0.8, 0.55, 0.42);
+      f.add(x, y + 0.04, z, b, 0.14 + rnd() * 0.06, c, 8); },
+    accentN: 520,
     accent(f, glow, x, z, b) { const k = rnd();
-      if (k < 0.5) glow.add(x, 0.3 + rnd() * 0.7, z, b + 0.3, 0.1 + rnd() * 0.05, rgb(0.2, 1, 0.6), 2, 1);
-      else if (k < 0.78) f.add(x, 0.07, z, b, 0.07 + rnd() * 0.05, [1, 1, 0.93], 1);
-      else f.add(x, 0.08, z, b, 0.09 + rnd() * 0.04, rgb(0.12, 1, 0.52), 1); } },
-  { key: 'autumn', en: 'Autumn', nbf: 1, mode: 3, wind: [1, 0.3],
-    ground(g, x, y, z, b) {
-      if (rnd() < 0.6) g.add(x, y + 0.02, z, b, 0.09 + rnd() * 0.07, rgb(0.09 + rnd() * 0.04, 0.65, 0.16 + rnd() * 0.12), 5, 3);
-      else g.add(x, y, z, b, 0.07 + rnd() * 0.07, rgb(0.05 + rnd() * 0.06, 0.7, 0.13 + rnd() * 0.1), 0); },
-    digit(u, f, x, y, z, b) { f.add(x, y, z, b, 0.1 + rnd() * 0.04, rgb(0.13 - u * 0.13 + (rnd() - 0.5) * 0.02, 1, 0.5 + rnd() * 0.06), 7); },
-    ring(a, f, x, y, z, b) { f.add(x, y, z, b, 0.1 + rnd() * 0.05, rgb(0.03 + 0.09 * (0.5 + 0.5 * Math.sin(a * TAU * 2)), 0.95, 0.5), 7); },
-    accentN: 600,
-    accent(f, glow, x, z, b) {
-      if (rnd() < 0.7) f.add(x, 0.06, z, b, 0.08 + rnd() * 0.05, rgb(rnd() * 0.11, 0.85, 0.42 + rnd() * 0.1), 7);
-      else f.add(x, 0.1, z, b, 0.1 + rnd() * 0.04, rgb(0.04 + rnd() * 0.06, 0.9, 0.5), 7, 2); } },
+      if (k < 0.3) f.add(x, 0.07, z, b, 0.12 + rnd() * 0.05, rnd() < 0.5 ? rgb(0.99, 0.85, 0.47) : rgb(0.065, 0.95, 0.5), 8);
+      else if (k < 0.75) f.add(x, 0.1, z, b, 0.1 + rnd() * 0.04, rgb(0.03 + rnd() * 0.08, 0.9, 0.5), 7, 2);
+      else f.add(x, 0.06, z, b, 0.09 + rnd() * 0.04, rgb(rnd() * 0.11, 0.85, 0.45), 7); } },
   { key: 'winter', en: 'Winter', nbf: 0,
-    ground(g, x, y, z, b) {
-      if (rnd() < 0.72) g.add(x, y * 0.5, z, b, 0.05 + rnd() * 0.04, rgb(0.6, 0.35, 0.16 + rnd() * 0.12), 2);
-      else g.add(x, y, z, b, 0.07 + rnd() * 0.06, rgb(0.4 + rnd() * 0.05, 0.5, 0.08 + rnd() * 0.07), 0); },
+    ground(g, x, y, z, b) { g.add(x, y * 0.5, z, b, 0.05 + rnd() * 0.05, rgb(0.58 + rnd() * 0.04, 0.35, 0.15 + rnd() * 0.15), 2); },
     digit(u, f, x, y, z, b) { f.add(x, y + 0.03, z, b, 0.12 + rnd() * 0.04, rgb(0.55 + rnd() * 0.04, 0.9, 0.86 + rnd() * 0.08), 4); },
-    ring(a, f, x, y, z, b) { f.add(x, y, z, b, 0.08 + rnd() * 0.06, rgb(0.97 + rnd() * 0.02, 0.85, 0.5), 1); },
-    accentN: 560,
-    accent(f, glow, x, z, b) {
-      if (rnd() < 0.6) glow.add(x, 0.1, z, b, 0.1 + rnd() * 0.08, [0.6, 0.68, 0.82], 4, 2);
-      else f.add(x, 0.07, z, b, 0.07 + rnd() * 0.04, rgb(0.97, 0.85, 0.5), 1); } },
+    ring(a, f, x, y, z, b) { f.add(x, y, z, b, 0.1 + rnd() * 0.06, rgb(0.57 + rnd() * 0.03, 0.95, 0.62 + rnd() * 0.08), 4); },
+    accentN: 760,
+    accent(f, glow, x, z, b) { const k = rnd();
+      if (k < 0.55) glow.add(x, 0.1, z, b, 0.1 + rnd() * 0.08, [0.6, 0.68, 0.82], 4, 2);
+      else if (k < 0.8) glow.add(x, 0.05, z, b, 0.05 + rnd() * 0.04, [0.5, 0.58, 0.7], 3);
+      else f.add(x, 0.06, z, b, 0.07 + rnd() * 0.04, rgb(0.58, 0.4, 0.55), 4); } },
 ];
 function buildFace(W, F, S) {
   const g = new PB(), f = new PB(), glow = new PB();
@@ -460,12 +517,12 @@ function buildFace(W, F, S) {
   }
   for (let h = 1; h <= 12; h++) {
     const [ox, oz] = polar(h / 12, R_NUM), u = h === 12 ? 0.995 : h / 12;
-    for (const [lx, lz] of glyphPoints(String(h), `700 87px "Avenir Next","Arial Rounded MT Bold","Helvetica Neue",sans-serif`, 96, 1.25 / 66, 4)) {
+    for (const [lx, lz] of glyphPoints(String(h), `700 87px "Avenir Next","Arial Rounded MT Bold","Helvetica Neue",sans-serif`, 96, 1.25 / 66, F.step || 4)) {
       const x = ox + lx, z = oz + lz; let a = angFrac(x, z); if (h === 12 && a < 0.5) a = 0.995;
       F.digit(u, f, x, 0.09 + rnd() * 0.05, z, a * S * 0.97 + 0.15 + rnd() * 0.4);
     }
   }
-  for (let i = 0; i < 560; i++) {
+  for (let i = 0; i < (F.ringN || 560); i++) {
     const th = rnd() * TAU, r = R_RING + 0.28 * Math.sin(3 * th + 1.1) + 0.12 * Math.sin(7 * th + 0.3) + (rnd() - 0.5) * 0.24;
     const x = Math.sin(th) * r, z = -Math.cos(th) * r, a = angFrac(x, z);
     F.ring(a, f, x, 0.08 + rnd() * 0.05, z, a * S * 0.97 + 0.08 + rnd() * 0.3);
@@ -551,7 +608,7 @@ const BASE = {
   },
 };
 const _bf = new THREE.Vector3();
-FACES.forEach(face => WORLDS.push({ ...BASE, key: face.key, en: face.en, face, mode: face.mode || 0, wind: face.wind, nbf: face.nbf }));
+FACES.forEach(face => WORLDS.push({ ...BASE, key: face.key, en: face.en, face, mode: face.mode || 0, wind: face.wind, nbf: face.nbf, ndf: face.ndf || 0 }));
 
 // ================= world lifecycle =================
 function buildWorld(i) {

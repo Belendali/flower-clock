@@ -202,9 +202,10 @@ void main(){
     m = smoothstep(1., 0.6, r)*(0.3 + 0.5*rays*smoothstep(0.15, 0.9, r)) + exp(-r*r*10.)*0.8;
   } else if(vShape < 7.5){
     float a = atan(q.y, q.x);
-    float edge = 0.32 + 0.6*pow(abs(cos(2.5*a)), 2.2);
-    m = smoothstep(edge + 0.04, edge - 0.08, r);
-    col *= 0.7 + 0.45*(1. - r);
+    float edge = 0.5 + 0.44*pow(abs(cos(2.5*a)), 1.4) - 0.06*abs(sin(7.5*a));
+    m = smoothstep(edge + 0.03, edge - 0.07, r);
+    float vein = smoothstep(0.06, 0.0, abs(sin(2.5*a))*r)*step(r, edge - 0.1);
+    col *= (0.68 + 0.42*(1. - r))*(1. - 0.22*vein);
   } else {
     vec2 c = q*2.;
     float w = 0.52 - 0.2*c.y;                       // narrower toward the tip
@@ -484,15 +485,15 @@ const FACES = [
       for (let k = 0; k < 5; k++) f.add(x + (rnd() - 0.5) * 0.14, 0.08, z + (rnd() - 0.5) * 0.14, b + rnd() * 0.2, 0.12 + rnd() * 0.06, rgb(0.24 + rnd() * 0.04, 0.8, 0.38 + rnd() * 0.08), 5, 3); } },
   { key: 'autumn', en: 'Autumn', nbf: 0, mode: 3, wind: [1, 0.3], step: 5, ringN: 300,
     ground(g, x, y, z, b) {
-      if (rnd() < 0.4) g.add(x, y, z, b, 0.11 + rnd() * 0.08, rgb(0.02 + rnd() * 0.1, 0.8, 0.2 + rnd() * 0.13), 7);
-      else g.add(x, y, z, b, 0.07 + rnd() * 0.07, rgb(0.06 + rnd() * 0.06, 0.65, 0.13 + rnd() * 0.09), 0); },
+      if (rnd() < 0.3) g.add(x, y, z, b, 0.11 + rnd() * 0.07, rgb(0.03 + rnd() * 0.08, 0.75, 0.14 + rnd() * 0.1), 7);
+      else g.add(x, y, z, b, 0.07 + rnd() * 0.07, rgb(0.06 + rnd() * 0.05, 0.6, 0.08 + rnd() * 0.07), 0); },
     digit(u, f, x, y, z, b) { f.add(x, y, z, b, 0.16 + rnd() * 0.05, rgb(0.13 - u * 0.13 + (rnd() - 0.5) * 0.02, 1, 0.52 + rnd() * 0.06), 7); },
     ring(a, f, x, y, z, b) {
-      if (rnd() < 0.8) f.add(x, y, z, b, 0.15 + rnd() * 0.06, rgb(0.03 + rnd() * 0.1, 0.9, 0.48), 7);
-      else f.add(x, y + 0.05, z, b, 0.2 + rnd() * 0.06, rgb(0.075, 0.55, 0.36), 8); },
+      if (rnd() < 0.82) f.add(x, y, z, b, 0.16 + rnd() * 0.06, rgb(0.09 + rnd() * 0.05, 0.95, 0.52), 7);
+      else f.add(x, y + 0.06, z, b, 0.26 + rnd() * 0.06, rgb(0.07, 0.6, 0.46), 8); },
     accentN: 420,
     accent(f, glow, x, z, b) { const k = rnd();
-      if (k < 0.07) f.add(x, 0.08, z, b, 0.2 + rnd() * 0.06, rgb(0.075, 0.55, 0.34), 8);
+      if (k < 0.07) f.add(x, 0.08, z, b, 0.24 + rnd() * 0.06, rgb(0.07, 0.6, 0.44), 8);
       else if (k < 0.65) f.add(x, 0.1, z, b, 0.14 + rnd() * 0.06, rgb(0.03 + rnd() * 0.08, 0.9, 0.5), 7, 2);
       else f.add(x, 0.06, z, b, 0.13 + rnd() * 0.05, rgb(rnd() * 0.11, 0.85, 0.45), 7); } },
   { key: 'winter', en: 'Winter', nbf: 0,

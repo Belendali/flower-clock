@@ -95,7 +95,7 @@ function mapleTexture() {
   x.strokeStyle = '#999'; x.lineWidth = N * 0.016; x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + S * 0.04, cy + S * 0.48); x.stroke();
   const t = new THREE.CanvasTexture(cv); t.minFilter = THREE.LinearMipmapLinearFilter; return t;
 }
-const SH = { uTime: { value: 0 }, uPx: { value: 1000 }, uLeaf: { value: mapleTexture() } };
+const SH = { uTime: { value: 0 }, uPx: { value: 1000 }, uLeaf: { value: mapleTexture() }, uTaps: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, -99, 0)) } };
 
 function glowTexture(inner = 'rgba(255,255,255,1)', mid = 'rgba(255,240,200,0.35)') {
   const cv = document.createElement('canvas'); cv.width = cv.height = 128;
@@ -112,6 +112,7 @@ const LIFE_VS = `
 attribute float aBirth, aShape; attribute vec4 aRnd; attribute vec3 aCol;
 uniform float uT, uWither, uOut, uMode, uFlash, uBase, uPx, uTime, uBeam, uBeamOn;
 uniform vec2 uWind;
+uniform vec4 uTaps[4]; uniform float uTapAmp;
 varying vec3 vCol; varying float vRot, vA, vShape, vPet;
 float easeBack(float g){ if(g<=0.) return 0.; float x=g-1.; return 1.+2.70158*x*x*x+1.70158*x*x; }
 vec2 rot2(vec2 v, float a){ float c=cos(a), s=sin(a); return vec2(c*v.x - s*v.y, s*v.x + c*v.y); }
@@ -136,6 +137,22 @@ void main(){
   } else {
     p.y += 0.012*sin(uTime*1.7 + aRnd.x*40.)*g;
   }
+  // tap ripple: a soft lift near the finger plus a ring that runs outward
+  float tapLift = 0.; vec2 tapPush = vec2(0.);
+  for(int i = 0; i < 4; i++){
+    vec4 tp = uTaps[i];
+    float ta = uTime - tp.z;
+    if(ta < 0. || ta > 3.5) continue;
+    vec2 dv = p.xz - tp.xy; float d = length(dv);
+    float wave = exp(-pow((d - ta*3.)/0.55, 2.))*exp(-ta*1.2);
+    float core = exp(-d*d*0.9)*exp(-ta*1.3)*smoothstep(0., 0.2, ta);
+    float k = (wave*0.45 + core)*tp.w;
+    tapLift += k; tapPush += dv/(d + 0.05)*k;
+  }
+  tapLift *= uTapAmp*g; tapPush *= uTapAmp*g;
+  float isBlade = (aShape > 4.5 && aShape < 5.5) ? 1. : 0.;
+  p.y += tapLift*mix(0.25 + aRnd.z*1.1, 0.1, isBlade);
+  p.xz += tapPush*(0.18 + aRnd.x*0.3)*(1. + isBlade) + vec2(sin(uTime*3. + aRnd.x*20.), cos(uTime*2.6 + aRnd.z*20.))*tapLift*0.12;
   float beam = 0.;
   if(uBeamOn > 0.){ float a = atan(p.x, -p.z)/6.2832; beam = exp(-fract(uBeam - a)*22.)*uBeamOn; }
   vec2 dir = normalize(p.xz + vec2(0.0001));
@@ -170,7 +187,7 @@ void main(){
   if((aShape < 0.5 || (aShape > 4.5 && aShape < 5.5)) && uMode < 1.5) c = mix(c, vec3(0.32,0.22,0.08), ww);
   vCol = c*(uBase + uFlash*fresh + beam*2.2);
   vCol = mix(vCol, vec3(1., 0.95, 0.85), oe*0.6);
-  vRot = aRnd.x*6.2832 + ww*5.;
+  vRot = aRnd.x*6.2832 + ww*5. + tapLift*(aRnd.x - 0.5)*8.;
   vA = fadeW;
   vShape = aShape;
   vPet = aRnd.z > 0.5 ? 5. : 6.;
@@ -460,6 +477,7 @@ function updateButterflies(time, dt, W, T, out) {
     b.grp.scale.setScalar(b.vis);
     const tg = W.def.bf ? W.def.bf(W, i, T, time) : null;
     if (out) _t.set(Math.sin(time * 3 + i * 2) * 0.6, 1.6, Math.cos(time * 3 + i * 2) * 0.6);
+    else if (flyTo && time < flyTo.until) _t.set(flyTo.x + Math.sin(time * 2 + i * 2.1) * 0.7, 0.6 + Math.sin(time * 2.3 + b.ph) * 0.2, flyTo.z + Math.cos(time * 1.7 + i * 2.1) * 0.7);
     else if (tg) _t.copy(tg);
     else { const a = time * 0.04 + i / 3, r = 3.6 + Math.sin(time * 0.4 + i) * 1.2; const [x, z] = polar(a, r); _t.set(x, 0.8 + Math.sin(time * 2.3 + b.ph) * 0.3, z); }
     _t.x += Math.sin(time * 1.7 + b.ph) * 0.4; _t.z += Math.cos(time * 1.3 + b.ph) * 0.4;
@@ -488,7 +506,7 @@ const WORLDS = [];
 // ---- one sprinkler, four seasons ----
 const R_IN = 0.55, R_OUT = 5.6, R_NUM = 4.55, R_RING = 2.45;
 const FACES = [
-  { key: 'spring', en: 'Spring', nbf: 3,
+  { key: 'spring', en: 'Spring', nbf: 3, tapAmp: 0.9,
     ground(g, x, y, z, b) { const br = rnd();
       g.add(x, y, z, b, 0.07 + rnd() * 0.08, br > 0.94 ? rgb(0.2 + rnd() * 0.06, 0.8, 0.5) : br > 0.75 ? rgb(0.24 + rnd() * 0.06, 0.7, 0.32) : rgb(0.27 + rnd() * 0.08, 0.6 + rnd() * 0.2, 0.08 + rnd() * 0.14), 0); },
     digit(u, f, x, y, z, b) { f.add(x, y, z, b, 0.085 + rnd() * 0.04, rgb(hueOf(u) + (rnd() - 0.5) * 0.03, 1, 0.46 + rnd() * 0.08), 1); },
@@ -496,7 +514,7 @@ const FACES = [
     accentN: 340,
     accent(f, glow, x, z, b) { const k = rnd();
       f.add(x, 0.07, z, b, 0.06 + rnd() * 0.07, k < 0.35 ? rgb(0.13, 0.95, 0.62) : k < 0.6 ? rgb(0.95, 0.7, 0.75) : k < 0.8 ? rgb(0.6, 0.8, 0.7) : [1, 1, 0.92], 1); } },
-  { key: 'summer', en: 'Summer', nbf: 0, ndf: 3, step: 3, ringN: 1000,
+  { key: 'summer', en: 'Summer', nbf: 0, ndf: 3, tapAmp: 0.7, step: 3, ringN: 1000,
     ground(g, x, y, z, b) {
       if (rnd() < 0.55) g.add(x, y + 0.02, z, b, 0.09 + rnd() * 0.08, rgb(0.27 + rnd() * 0.07, 0.75, 0.1 + rnd() * 0.12), 5, 3);
       else g.add(x, y, z, b, 0.07 + rnd() * 0.08, rgb(0.3 + rnd() * 0.06, 0.7, 0.07 + rnd() * 0.1), 0); },
@@ -505,7 +523,7 @@ const FACES = [
     accentN: 260,
     accent(f, glow, x, z, b) {
       for (let k = 0; k < 5; k++) f.add(x + (rnd() - 0.5) * 0.14, 0.08, z + (rnd() - 0.5) * 0.14, b + rnd() * 0.2, 0.12 + rnd() * 0.06, rgb(0.24 + rnd() * 0.04, 0.8, 0.38 + rnd() * 0.08), 5, 3); } },
-  { key: 'autumn', en: 'Autumn', nbf: 0, mode: 3, wind: [1, 0.3], step: 5, ringN: 300,
+  { key: 'autumn', en: 'Autumn', nbf: 0, tapAmp: 1.3, mode: 3, wind: [1, 0.3], step: 5, ringN: 300,
     ground(g, x, y, z, b) {
       if (rnd() < 0.3) g.add(x, y, z, b, 0.1 + rnd() * rnd() * 0.26, rgb(0.03 + rnd() * 0.08, 0.8, 0.13 + rnd() * 0.09), 7);
       else g.add(x, y, z, b, 0.07 + rnd() * 0.07, rgb(0.06 + rnd() * 0.05, 0.6, 0.08 + rnd() * 0.07), 0); },
@@ -521,7 +539,13 @@ const FACES = [
       for (let i = 0; i < 5; i++) { const [x, z] = polar((i + 0.1 + rnd() * 0.8) / 5, rnd() < 0.5 ? 1.3 + rnd() * 0.4 : 5.3 + rnd() * 0.3); spots.push([x, z, 0.4 + rnd() * 0.1]); }
       buildPineCones(W, S, spots);
     } },
-  { key: 'winter', en: 'Winter', nbf: 0,
+  { key: 'winter', en: 'Winter', nbf: 0, tapAmp: 1.1,
+    extra(W, S) {
+      const ice = [], pines = [];
+      for (let i = 0; i < 6; i++) { const [x, z] = polar((i + 0.5) / 6, R_RING + (rnd() - 0.5) * 0.2); ice.push([x, z, 0.55 + rnd() * 0.2]); }
+      for (let i = 0; i < 7; i++) { const f = (i + 0.15 + rnd() * 0.5) / 7, [x, z] = polar(f, 3.25 + rnd() * 0.25), back = Math.cos(f * TAU) > 0.3; pines.push([x, z, (back ? 0.55 : 0.75) + rnd() * 0.2]); }
+      buildIceCrystals(W, S, ice); buildSnowPines(W, S, pines);
+    },
     ground(g, x, y, z, b) { g.add(x, y * 0.5, z, b, 0.05 + rnd() * 0.05, rgb(0.58 + rnd() * 0.04, 0.35, 0.15 + rnd() * 0.15), 2); },
     digit(u, f, x, y, z, b) { f.add(x, y + 0.03, z, b, 0.12 + rnd() * 0.04, rgb(0.55 + rnd() * 0.04, 0.9, 0.86 + rnd() * 0.08), 4); },
     ring(a, f, x, y, z, b) { f.add(x, y, z, b, 0.1 + rnd() * 0.06, rgb(0.57 + rnd() * 0.03, 0.95, 0.62 + rnd() * 0.08), 4); },
@@ -598,21 +622,84 @@ function pineConeGeometry() {
   scale.dispose(); core.dispose();
   return g;
 }
+function addItem(W, obj, x, z, size, S, kind) {
+  const holder = new THREE.Group(); holder.position.set(x, 0, z); holder.add(obj); holder.scale.setScalar(1e-4); W.props.add(holder);
+  const it = { holder, x0: x, z0: z, size, kind, birth: angFrac(x, z) * S * 0.97 + 0.35, k: rnd(), hopT: -99, hopA: 0, puff: false };
+  (W.items ||= []).push(it);
+  W.tick = T => tickItems(W, T);
+  return it;
+}
+function pokeItems(W, x, z) {
+  (W.items || []).forEach(it => {
+    const d = Math.hypot(it.x0 - x, it.z0 - z);
+    if (d > 2.6 || it.holder.scale.x < 0.05) return;
+    it.hopT = time + d / 3; it.hopA = 1 - (d / 2.6) * 0.6; it.puff = it.kind === 'shake';
+  });
+}
+function tickItems(W, T) {
+  W.items.forEach(it => {
+    const g = T.inGap ? 0 : easeBackJS(clamp((T.l - it.birth) / 0.8, 0, 1));
+    const w = smooth(T.wither * 1.6 - it.k * 0.6);
+    let s = it.size * g * (1 - w);
+    const u = time - it.hopT, h = it.holder;
+    h.position.y = 0; h.rotation.z = 0;
+    if (it.kind === 'hop' && u > 0 && u < 1.45) {  // jump, then a small bounce
+      const a = u < 1 ? 4 * u * (1 - u) * 0.6 : 4 * ((u - 1) / 0.45) * (1 - (u - 1) / 0.45) * 0.12;
+      h.position.y = a * it.hopA; h.rotation.z = Math.sin(Math.min(u, 1) * Math.PI) * 0.6 * it.hopA * (it.k - 0.5) * 2;
+    } else if (it.kind === 'shake' && u > 0 && u < 1.6) {
+      h.rotation.z = Math.sin(u * 30) * 0.12 * (1 - u / 1.6) * it.hopA;
+    } else if (it.kind === 'pulse' && u > 0 && u < 1) {
+      s *= 1 + 0.28 * Math.sin(u * Math.PI) * it.hopA;
+    }
+    if (it.puff && u > 0) {  // snow shaken off the branches
+      it.puff = false;
+      for (let i = 0; i < 22; i++) spawnSpark(it.x0 + (rnd() - 0.5) * 0.7 * it.size, (0.3 + rnd() * 0.8) * it.size, it.z0 + (rnd() - 0.5) * 0.7 * it.size, 0.08 + rnd() * 0.1, 0.9 + rnd() * 0.6, -0.25 - rnd() * 0.3);
+    }
+    h.scale.setScalar(Math.max(1e-4, s));
+    h.position.x = it.x0 + (W.def.mode === 3 ? w * w * 3 : 0);
+  });
+}
 function buildPineCones(W, S, spots) {
   const geo = pineConeGeometry();
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
-  W.cones = spots.map(([x, z, size]) => {
-    const holder = new THREE.Group(), m = new THREE.Mesh(geo, mat);
-    m.rotation.set(0, 0, Math.PI / 2 - 0.12); m.rotation.y = rnd() * TAU;  // lying on its side
-    holder.position.set(x, size * 0.4, z); holder.rotation.y = rnd() * TAU;
-    holder.add(m); holder.scale.setScalar(0); W.props.add(holder);
-    return { holder, size, x0: x, birth: angFrac(x, z) * S * 0.97 + 0.35, k: rnd() };
+  spots.forEach(([x, z, size]) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.rotation.set(0, rnd() * TAU, Math.PI / 2 - 0.12); m.position.y = 0.4;  // lying on its side
+    const o = new THREE.Group(); o.rotation.y = rnd() * TAU; o.add(m);
+    addItem(W, o, x, z, size, S, 'hop');
   });
-  W.tick = T => W.cones.forEach(c => {
-    const g = T.inGap ? 0 : easeBackJS(clamp((T.l - c.birth) / 0.8, 0, 1));
-    const w = smooth(T.wither * 1.6 - c.k * 0.6);
-    c.holder.scale.setScalar(Math.max(1e-4, c.size * g * (1 - w)));
-    c.holder.position.x = c.x0 + w * w * 3;
+}
+function buildSnowPines(W, S, spots) {
+  const green = new THREE.MeshStandardMaterial({ color: 0x1d4436, roughness: 0.9 });
+  const snow = new THREE.MeshStandardMaterial({ color: 0xeef6ff, roughness: 0.65, emissive: 0x1a2a3a });
+  const bark = new THREE.MeshStandardMaterial({ color: 0x4a2f1c, roughness: 0.9 });
+  const trunkG = new THREE.CylinderGeometry(0.05, 0.07, 0.26, 8);
+  const tiers = [0, 1, 2].map(i => [new THREE.ConeGeometry(0.44 - i * 0.11, 0.46, 9), new THREE.ConeGeometry((0.44 - i * 0.11) * 0.8, 0.24, 9), 0.36 + i * 0.25]);
+  spots.forEach(([x, z, size]) => {
+    const t = new THREE.Group();
+    const tr = new THREE.Mesh(trunkG, bark); tr.position.y = 0.13; t.add(tr);
+    tiers.forEach(([cg, sg, y]) => {
+      const c = new THREE.Mesh(cg, green); c.position.y = y; c.rotation.y = rnd();
+      const sn = new THREE.Mesh(sg, snow); sn.position.y = y + 0.13; sn.rotation.y = rnd();
+      t.add(c, sn);
+    });
+    addItem(W, t, x, z, size, S, 'shake');
+  });
+}
+function buildIceCrystals(W, S, spots) {
+  const mat = new THREE.MeshStandardMaterial({ color: 0xc4ecff, emissive: 0x3a86c0, emissiveIntensity: 0.55, roughness: 0.12, metalness: 0.25, transparent: true, opacity: 0.86, flatShading: true });
+  const shaft = new THREE.CylinderGeometry(0.07, 0.08, 0.5, 6), tipG = new THREE.ConeGeometry(0.07, 0.16, 6);
+  spots.forEach(([x, z, size]) => {
+    const c = new THREE.Group();
+    for (let i = 0; i < 6; i++) {
+      const p = new THREE.Group(), L = 0.6 + rnd() * 0.7;
+      const sh = new THREE.Mesh(shaft, mat); sh.scale.y = L; sh.position.y = 0.25 * L;
+      const tp = new THREE.Mesh(tipG, mat); tp.position.y = 0.5 * L + 0.08;
+      p.add(sh, tp); p.rotation.set(i ? 0.25 + rnd() * 0.45 : 0, 0, 0); p.rotation.y = i * 1.05 + rnd() * 0.4; p.rotation.order = 'YXZ';
+      c.add(p);
+    }
+    const gl = glowSprite(0x6fc3ff, 1.1); gl.position.y = 0.25; c.add(gl);
+    addItem(W, c, x, z, size, S, 'pulse');
   });
 }
 const BASE = {
@@ -696,7 +783,7 @@ function buildWorld(i) {
   W.shrink.push(W.props);
   W.root.add(W.props);
   W.U = { uT: { value: -1 }, uWither: { value: 0 }, uOut: { value: 0 }, uMode: { value: def.mode }, uFlash: { value: def.flash ?? 0.6 }, uBase: { value: def.base ?? 1 },
-    uWind: { value: new THREE.Vector2(...(def.wind || [1, 0])).normalize() }, uBeam: { value: 0 }, uBeamOn: { value: 0 }, uTime: SH.uTime, uPx: SH.uPx, uLeaf: SH.uLeaf };
+    uWind: { value: new THREE.Vector2(...(def.wind || [1, 0])).normalize() }, uBeam: { value: 0 }, uBeamOn: { value: 0 }, uTime: SH.uTime, uPx: SH.uPx, uLeaf: SH.uLeaf, uTaps: SH.uTaps, uTapAmp: { value: def.face?.tapAmp ?? 1 } };
   seed = 7 + i * 101;
   def.build(W);
   scene.add(W.root);
@@ -778,6 +865,24 @@ function updateTransition(dt) {
   return true;
 }
 
+// tap the clock face: things nearby lift, hop, shake or come to look
+const _ray = new THREE.Raycaster(), _ndc = new THREE.Vector2(), _ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), _hit = new THREE.Vector3();
+let tapI = 0, flyTo = null;
+function tapAt(cx, cy) {
+  if (trans && !trans.swapped) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  _ndc.set((cx - r.left) / r.width * 2 - 1, -(cy - r.top) / r.height * 2 + 1);
+  _ray.setFromCamera(_ndc, camera);
+  if (!_ray.ray.intersectPlane(_ground, _hit) || Math.hypot(_hit.x, _hit.z) > 6.4) return;
+  const x = _hit.x, z = _hit.z;
+  tapI = (tapI + 1) % 4; SH.uTaps.value[tapI].set(x, z, time, 1);
+  const n = cur.def.key === 'winter' ? 40 : 22;
+  for (let i = 0; i < n; i++) { const a = rnd() * TAU, rr = rnd() * 0.9; spawnSpark(x + Math.cos(a) * rr, 0.08 + rnd() * 0.3, z + Math.sin(a) * rr, 0.08 + rnd() * 0.12, 0.7 + rnd() * 0.6, 0.35 + rnd() * 0.7); }
+  pokeItems(cur, x, z);
+  flyTo = { x, z, until: time + 3.5 };
+  dragonflies.forEach((d, i) => { d.tgt.set(x + (rnd() - 0.5) * 1.4, 0.55 + rnd() * 0.5, z + (rnd() - 0.5) * 1.4); d.next = time + 1.4 + i * 0.3; });
+}
+
 // tap vs drag
 let down = null;
 renderer.domElement.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; lastTouch = performance.now(); });
@@ -787,6 +892,7 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (!down) return;
   const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), quick = performance.now() - down.t < 350;
   down = null;
+  if (moved < 10 && quick) tapAt(e.clientX, e.clientY);
 });
 modeBtns.forEach(b => b.addEventListener('click', () => go(keyIndex(b.dataset.k))));
 addEventListener('keydown', e => {
